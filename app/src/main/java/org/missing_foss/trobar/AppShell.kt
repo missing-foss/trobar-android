@@ -2,6 +2,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package org.missing_foss.trobar
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.plus
+import androidx.compose.foundation.layout.systemBars
 import android.net.Uri
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Column
@@ -39,6 +48,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
@@ -72,21 +82,37 @@ private val TABS = listOf(
  * then leaves. The sync has no screen of its own: a line above the bottom
  * bar says what it is doing on every tab, and leads to its detail at the
  * top of Settings. The server probe that screen ran on open runs here, at
- * start and whenever Settings opens; when it fails, Settings shows the
- * repair screen in its place, as the Sync tab did. */
+ * start, whenever Settings opens, and when the app's own requests or the
+ * network say its result is out of date ([ServerProbe]); when it fails,
+ * Settings shows the repair screen in its place, as the Sync tab did. */
+
+/** The shell has no top bar: each screen's own top bar pads for the status
+ * bar. Taking the top inset here too doubled it (a blank band under the
+ * status bar), so the shell takes only the sides and the bottom, and its
+ * NavHost consumes what it took. Drawn edge to edge, the window no longer
+ * shrinks for the keyboard, so the NavHost also pads for it (imePadding). */
+private val shellInsets: WindowInsets
+    @Composable get() = WindowInsets.systemBars.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)
+
+/** The shell's padding, consumed so no screen applies it again, and the keyboard's. */
+private fun Modifier.shellContent(innerPadding: PaddingValues) =
+    padding(innerPadding).consumeWindowInsets(innerPadding).imePadding()
+
 @Composable
-fun AppShell(
+internal fun AppShell(
     pairing: Prefs.Pairing,
     treeUri: String,
-    onServerUrlChanged: (String) -> Unit,
-    onFolderChanged: (Uri) -> Unit,
-    onUnpair: () -> Unit,
-    onReEnroll: () -> Unit,
+    host: HostActions,
     sharedLink: SharedLinkIn = SharedLinkIn(null) {},
+    localNetworkAsk: LocalNetworkAskIn = LocalNetworkAskIn(false) {},
+    nav: NavHostController = rememberNavController(),
 ) {
-    val nav = rememberNavController()
     val backStack by nav.currentBackStackEntryAsState()
     TakeSharedLink(nav, ready = backStack != null, sharedLink)
+    // Home: the banner is above its bottom bar (on Settings it's among the
+    // cards, possibly scrolled out of view).
+    TakeLocalNetworkAsk(ready = backStack != null, localNetworkAsk) { nav.switchTab(Routes.HOME) }
+    TakeMissingQuestion(nav, ready = backStack != null)
     val route = backStack?.destination?.route
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -104,11 +130,12 @@ fun AppShell(
     val snackbar = remember { SnackbarHostState() }
     CompositionLocalProvider(LocalTabDrillDown provides tabDrillDown) {
     Scaffold(
+        contentWindowInsets = shellInsets,
         snackbarHost = { SnackbarHost(snackbar) },
         bottomBar = {
             if (route in Routes.TABS) Column {
-                SyncIndicator(syncStatus, probe.state, onOpen = { nav.switchTab(Routes.SETTINGS) })
-                NavigationBar {
+                ShellStatusLine(route, probe, syncStatus, onOpenSettings = { nav.switchTab(Routes.SETTINGS) })
+                NavigationBar(containerColor = trobarNavigationBarColor(), modifier = Modifier.testTag("tab_bar")) {
                     TABS.forEach { tab ->
                         NavigationBarItem(
                             selected = route == tab.route,
@@ -126,17 +153,19 @@ fun AppShell(
         NavHost(
             navController = nav,
             startDestination = Routes.HOME,
-            modifier = Modifier.padding(innerPadding).swipeBetweenTabs(route, tabDrillDown.isOpen(route)) { nav.switchTab(it) },
+            modifier = Modifier.shellContent(innerPadding).swipeBetweenTabs(route, tabDrillDown.isOpen(route)) { nav.switchTab(it) },
         ) {
             composable(Routes.HOME) {
-                AppApiGate(pairing) { HomeTab(pairing, nav, shared, basketCount) }
+                AppApiGate(pairing) { HomeTab(pairing, nav, shared, basketCount, probe.answeredKey) }
             }
             composable(Routes.LIBRARY) {
+                BackToHome(nav)
                 AppApiGate(pairing) {
                     LibraryScreen(
                         pairing = pairing,
                         onOpenBasket = { nav.navigate(Routes.BASKET) },
                         shared = shared,
+                        onReturnHome = { nav.popBackStack(Routes.HOME, inclusive = false) },
                     )
                 }
             }
@@ -147,30 +176,69 @@ fun AppShell(
                 scope.launch { snackbar.sayAfterSend(message, show) { nav.switchTab(Routes.SETTINGS) } }
             }
             composable(Routes.SETTINGS) {
-                SettingsTab(pairing, treeUri, probe, syncStatus, nav, HostActions(onServerUrlChanged, onFolderChanged, onUnpair, onReEnroll))
+                BackToHome(nav)
+                SettingsTab(pairing, treeUri, probe, syncStatus, nav, host)
             }
-            composable(
-                Routes.SELECTIONS,
-                arguments = listOf(navArgument(Routes.SELECTIONS_DEVICE) { type = NavType.LongType }),
-            ) { entry ->
-                AppApiGate(pairing, minLevel = APP_API_SELECTIONS) {
-                    SelectionsScreen(
-                        pairing = pairing,
-                        deviceId = entry.arguments?.getLong(Routes.SELECTIONS_DEVICE) ?: return@AppApiGate,
-                        onBack = { nav.popBackStack() },
-                        onRemoved = shared::selectionsChanged,
-                    )
-                }
-            }
-            composable(Routes.WIDGET_PREFS) {
-                WidgetPrefsScreen(pairing = pairing, shared = shared, onBack = { nav.popBackStack() })
-            }
-            composable(Routes.ABOUT) {
-                AboutScreen(onBack = { nav.popBackStack() })
-            }
+            pushedRoutes(pairing, nav, shared)
         }
     }
     }
+}
+
+/** What sits above the bottom bar on every tab: the sync's line, or what
+ * stops the app reaching the server. One message per problem: on Settings,
+ * whose cards already say the server can't be reached or refuses (and hold
+ * the sync's state meanwhile, [settingsCardIsLive]), nothing. */
+@Composable
+internal fun ShellStatusLine(route: String?, probe: ServerProbe, syncStatus: SyncStatus, onOpenSettings: () -> Unit) {
+    val onSettings = route == Routes.SETTINGS
+    // Android 17 without the local-network permission: a banner that
+    // asks, on every tab, rather than a line that points elsewhere.
+    // Not on Settings, which shows it among its cards; the same
+    // margins as the screens' cards.
+    if (probe.state == ConnState.NEEDS_LOCAL_NETWORK) {
+        if (!onSettings) {
+            LocalNetworkBanner(onGranted = probe::retry, modifier = Modifier.padding(horizontal = 16.dp))
+        }
+    } else if (!onSettings || probe.state == ConnState.OK) {
+        SyncIndicator(syncStatus, probe.state, onOpen = onOpenSettings)
+    }
+}
+
+/** The pages pushed over a tab: a device's selections, Home's widgets,
+ * About. Each goes back one step, with no card ([PlainBack]). */
+private fun NavGraphBuilder.pushedRoutes(pairing: Prefs.Pairing, nav: NavHostController, shared: AppState) {
+    composable(
+        Routes.SELECTIONS,
+        arguments = listOf(navArgument(Routes.SELECTIONS_DEVICE) { type = NavType.LongType }),
+    ) { entry ->
+        PlainBack(nav)
+        AppApiGate(pairing, minLevel = APP_API_SELECTIONS) {
+            SelectionsScreen(
+                pairing = pairing,
+                deviceId = entry.arguments?.getLong(Routes.SELECTIONS_DEVICE) ?: return@AppApiGate,
+                onBack = { nav.popBackStack() },
+                onRemoved = shared::selectionsChanged,
+            )
+        }
+    }
+    composable(Routes.WIDGET_PREFS) {
+        PlainBack(nav)
+        WidgetPrefsScreen(pairing = pairing, shared = shared, onBack = { nav.popBackStack() })
+    }
+    composable(Routes.ABOUT) {
+        PlainBack(nav)
+        AboutScreen(onBack = { nav.popBackStack() })
+    }
+    composable(Routes.SERVER_NOTIFICATIONS) {
+        PlainBack(nav)
+        ServerNotificationsScreen(pairing = pairing, onBack = { nav.popBackStack() })
+    }
+    composable(Routes.SCROBBLING) {
+        PlainBack(nav)
+        ScrobbleOtherAppsScreen(pairing = pairing, onBack = { nav.popBackStack() })
+    }
+    missingAskRoute(pairing, nav)
 }
 
 /** A send's message on the shell's snackbar; [showSync], when offered, is
@@ -192,6 +260,7 @@ private fun NavGraphBuilder.basketRoute(
     say: (message: String, offerShowSync: Boolean) -> Unit,
 ) {
     composable(Routes.BASKET) {
+        PlainBack(nav)
         BasketScreen(
             pairing = pairing,
             onBack = { nav.popBackStack() },
@@ -210,6 +279,7 @@ private fun NavGraphBuilder.basketRoute(
  * App API level that brought the playlist routes. */
 private fun NavGraphBuilder.playlistRoutes(pairing: Prefs.Pairing, nav: NavHostController, shared: AppState) {
     composable(Routes.PLAYLISTS) {
+        BackToHome(nav)
         AppApiGate(pairing, minLevel = APP_API_PLAYLISTS) {
             PlaylistsScreen(
                 pairing = pairing,
@@ -217,6 +287,7 @@ private fun NavGraphBuilder.playlistRoutes(pairing: Prefs.Pairing, nav: NavHostC
                     onOpenBasket = { nav.navigate(Routes.BASKET) },
                     onOpenSubscriptions = { nav.navigate(Routes.subscriptions()) },
                     onOpenLibrary = { nav.switchTab(Routes.LIBRARY) },
+                    onReturnHome = { nav.popBackStack(Routes.HOME, inclusive = false) },
                 ),
                 shared = shared,
             )
@@ -233,6 +304,7 @@ internal fun NavGraphBuilder.subscriptionsRoute(pairing: Prefs.Pairing, nav: Nav
         Routes.SUBSCRIPTIONS,
         arguments = listOf(navArgument(Routes.SUBSCRIPTIONS_URL) { type = NavType.StringType; nullable = true; defaultValue = null }),
     ) { entry ->
+        PlainBack(nav)
         AppApiGate(pairing, minLevel = APP_API_PLAYLISTS) {
             SubscriptionsScreen(
                 pairing = pairing,
@@ -258,6 +330,16 @@ internal fun TakeSharedLink(nav: NavHostController, ready: Boolean, shared: Shar
         if (link != null && ready) {
             nav.navigate(Routes.subscriptions(link))
             shared.onTaken()
+        }
+    }
+}
+
+@Composable
+internal fun TakeLocalNetworkAsk(ready: Boolean, ask: LocalNetworkAskIn, show: () -> Unit) {
+    LaunchedEffect(ask.pending, ready) {
+        if (ask.pending && ready) {
+            show()
+            ask.onTaken()
         }
     }
 }
@@ -295,9 +377,13 @@ internal fun SettingsTab(
             treeUri = treeUri,
             nav = SettingsNav(
                 onOpenAbout = { nav.navigate(Routes.ABOUT) },
+                onOpenServerNotifications = { nav.navigate(Routes.SERVER_NOTIFICATIONS) },
+                onOpenScrobbling = { nav.navigate(Routes.SCROBBLING) },
                 onBack = onBack,
                 problem = {
-                    if (probe.state != ConnState.OK) {
+                    if (probe.state == ConnState.NEEDS_LOCAL_NETWORK) {
+                        LocalNetworkBanner(onGranted = probe::retry)
+                    } else if (probe.state != ConnState.OK) {
                         ConnectionProblemCard(
                             unauthorized = probe.state == ConnState.UNAUTHORIZED,
                             serverUrl = pairing.serverUrl,
@@ -322,13 +408,13 @@ internal fun SettingsTab(
             // While the server answers, the bottom indicator shows a run's state and
             // progress and the card doesn't repeat them. When it doesn't, the
             // indicator says so instead, and the card is the only place left for them.
-            syncStatus = { syncStatus?.let { SyncStatusCard(pairing, it, live = settingsCardIsLive(probe.state)) } },
+            syncStatus = { syncStatus?.let { SyncStatusCard(pairing, it, live = settingsCardIsLive(probe.state), full = true) } },
         )
     }
 }
 
 @Composable
-private fun HomeTab(pairing: Prefs.Pairing, nav: NavHostController, shared: AppState, basketCount: Int?) {
+private fun HomeTab(pairing: Prefs.Pairing, nav: NavHostController, shared: AppState, basketCount: Int?, answeredProbe: Int?) {
     HomeScreen(
         pairing = pairing,
         nav = HomeNavigation(
@@ -340,6 +426,7 @@ private fun HomeTab(pairing: Prefs.Pairing, nav: NavHostController, shared: AppS
         ),
         shared = shared,
         basketCount = basketCount,
+        answeredProbe = answeredProbe,
     )
 }
 
@@ -416,6 +503,29 @@ internal fun TabDrillDownOpen(route: String, open: Boolean) {
 /** How far a swipe must travel to change tab: a deliberate stroke, not a
  * drift while scrolling. */
 private val TAB_SWIPE_DISTANCE = 64.dp
+
+/** Back from a tab other than Home: to Home, as a tab change, and without
+ * the predictive animation. Targeting Android 16 turns predictive back on,
+ * and the NavHost's own handler then plays every pop as a page shrinking
+ * into a card over the one below, which reads as leaving a stacked screen,
+ * not changing tab. This handler takes no part in the gesture, so there is no
+ * card. A tab's own drill-down pages compose their handlers below this one
+ * and still go first. Popping to Home, rather than one step, keeps back on
+ * Home whatever is on the stack. */
+@Composable
+private fun BackToHome(nav: NavHostController) {
+    BackHandler { nav.popBackStack(Routes.HOME, inclusive = false) }
+}
+
+/** Back from a page pushed over another (the basket, a device's
+ * selections, Home's widgets, About, the playlist subscriptions, Simple
+ * mode's Settings): one step, without the predictive card, for the reason
+ * [BackToHome] gives. Every destination outside Home and the tabs composes
+ * this first; AppShellTest walks the whole graph to keep it so. */
+@Composable
+internal fun PlainBack(nav: NavHostController) {
+    BackHandler { nav.popBackStack() }
+}
 
 /** The standard tab switch: one copy of each tab on the stack, its state
  * kept while another tab is showing, and the start tab underneath so that

@@ -35,6 +35,11 @@ data class BasketUiState(
     val thisDeviceId: Long? = null,
     val error: String? = null,
     val lastSend: SendOutcome? = null,
+    /** The devices whose send is on its way: their buttons show it and take no more taps. */
+    val sending: Set<Long> = emptySet(),
+    /** When the basket shown was read from the server, while the server
+     * does not answer; null when it is the server's own answer. */
+    val offlineSince: Long? = null,
 )
 
 /** The basket screen's state: the account's basket, grouped one section
@@ -61,8 +66,9 @@ class BasketViewModel(private val api: AppApiClient, private val shared: AppStat
     fun load() {
         viewModelScope.launch {
             _state.update { it.copy(loading = true, error = null) }
-            val failure = shared.reload()
-            _state.update { it.copy(loading = false, error = failure) }
+            val reads = OfflineReads()
+            val failure = withContext(reads.context()) { shared.reload() }
+            _state.update { it.copy(loading = false, error = failure, offlineSince = reads.oldestCopy) }
         }
     }
 
@@ -73,9 +79,25 @@ class BasketViewModel(private val api: AppApiClient, private val shared: AppStat
 
     fun clear() = write { api.clearBasket() }
 
+    /** Moves everything staged in [section] to the device [to]: each item is
+     * staged for [to] first and only then taken off the section's device, so
+     * a failure part-way leaves nothing lost, only some items still where
+     * they were (the basket is read again either way). */
+    fun moveTo(section: BasketSection, to: Long) = write {
+        for (item in section.items) {
+            api.addToBasket(item.type, item.target, listOf(to))
+            api.unstageDevice(item.id, section.device.id)
+        }
+    }
+
     /** Sends one device's whole section, then reloads; the outcome names
-     * the device and whether it was this phone. */
+     * the device and whether it was this phone. One send per device at a
+     * time: the device is marked before anything waits, so a second tap
+     * while the server is slow makes no second request. */
     fun send(section: BasketSection) {
+        val id = section.device.id
+        if (id in _state.value.sending) return
+        _state.update { it.copy(sending = it.sending + id) }
         viewModelScope.launch {
             try {
                 val result = withContext(Dispatchers.IO) { api.fanOut(listOf(section.device.id)) }
@@ -87,10 +109,14 @@ class BasketViewModel(private val api: AppApiClient, private val shared: AppStat
                     it.copy(
                         lastSend = SendOutcome(section.device, result, toThisPhone = section.device.id == it.thisDeviceId, basketLeft = left),
                         error = failure ?: it.error,
+                        // Read back live: what is shown is the server's again.
+                        offlineSince = if (failure == null) null else it.offlineSince,
                     )
                 }
             } catch (e: IOException) {
-                _state.update { it.copy(error = e.message) }
+                _state.update { it.copy(error = shared.failure("send", e)) }
+            } finally {
+                _state.update { it.copy(sending = it.sending - id) }
             }
         }
     }
@@ -102,9 +128,11 @@ class BasketViewModel(private val api: AppApiClient, private val shared: AppStat
         viewModelScope.launch {
             try {
                 withContext(Dispatchers.IO) { action() }
-                shared.reloadBasket()?.let { failure -> _state.update { it.copy(error = failure) } }
+                val failure = shared.reloadBasket()
+                // Read back live: what is shown is the server's again.
+                _state.update { if (failure == null) it.copy(offlineSince = null) else it.copy(error = failure) }
             } catch (e: IOException) {
-                _state.update { it.copy(error = e.message) }
+                _state.update { it.copy(error = shared.failure("write", e)) }
             }
         }
     }

@@ -15,13 +15,15 @@ import okhttp3.Response
  * paid for its own connection pool and thread pool. The image loader shares
  * this one too (through [OkHttpClient.newBuilder], which keeps the pool and
  * dispatcher), so covers and API calls reuse the same connections to the
- * server. */
+ * server. Every request's ending, answered or not, goes to
+ * [ServerAnswers]. */
 object TrobarHttp {
     private const val CONNECT_TIMEOUT_SECONDS = 15L
     private const val READ_TIMEOUT_SECONDS = 60L
 
     val client: OkHttpClient by lazy {
         OkHttpClient.Builder()
+            .addInterceptor(ServerAnswersInterceptor())
             .connectTimeout(CONNECT_TIMEOUT_SECONDS, TimeUnit.SECONDS)
             .readTimeout(READ_TIMEOUT_SECONDS, TimeUnit.SECONDS)
             .build()

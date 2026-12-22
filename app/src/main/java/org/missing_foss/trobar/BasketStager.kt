@@ -74,16 +74,16 @@ class BasketStager(
         try {
             api.addToBasket(type, target, listOf(deviceId))
         } catch (e: IOException) {
-            failure = e.message ?: e.toString()
+            failure = shared.failure("staging to the basket", e)
         } catch (e: JSONException) {
-            failure = e.message ?: e.toString()
+            failure = shared.failure("staging to the basket", e)
         }
         try {
             shared.setBasket(api.basket())
         } catch (e: IOException) {
-            failure = failure ?: e.message ?: e.toString()
+            failure = failure ?: shared.failure("staging to the basket", e)
         } catch (e: JSONException) {
-            failure = failure ?: e.message ?: e.toString()
+            failure = failure ?: shared.failure("staging to the basket", e)
         }
         return failure
     }

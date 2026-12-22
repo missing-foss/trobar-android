@@ -54,6 +54,9 @@ data class LibraryUiState(
     val appearsOn: List<AppearsOnAlbum> = emptyList(),
     /** The [appearsOn] row [openAlbum] was tapped on, if it was. */
     val tappedAppearsOn: AppearsOnAlbum? = null,
+    /** [openAlbum] was opened from Home and nothing else has been opened
+     * since: back from it returns to Home. */
+    val returnHome: Boolean = false,
 ) {
     /** The row of [appearsOn] that [openAlbum] is. Tapped there, or sent from
      * another tab: Home's cards group by track artist, so a guest's card
@@ -97,6 +100,11 @@ data class LibraryUiState(
     fun stagedHere(type: String, target: String): Boolean = staging.stagedHere(type, target)
 }
 
+/** The offline line's age once a page opened from the list was answered
+ * from the phone's copy too: the oldest of what is on screen. */
+private fun LibraryUiState.copiedFrom(reads: OfflineReads): LibraryUiState =
+    reads.oldestCopy?.let { copy(offlineSince = offlineSince?.let { s -> minOf(s, it) } ?: it) } ?: this
+
 /** The library screen's state: every artist in one response (the web's
  * contract too), one artist's albums and similar artists fetched
  * separately so neither blocks the other, and the stage of an album or a
@@ -105,7 +113,6 @@ class LibraryViewModel(
     private val api: AppApiClient,
     private val playlists: AppApiPlaylistClient,
     private val shared: AppState,
-    private val cache: LibraryCache,
     private val appApiLevel: suspend () -> Int,
 ) : ViewModel() {
     private val _state = MutableStateFlow(LibraryUiState())
@@ -125,42 +132,37 @@ class LibraryViewModel(
         load(fresh = false)
     }
 
-    /** As Home's: the first load reuses the shared read, a retry reads again. */
+    // The load on screen: what an artist or album opened from it reads
+    // offline counts toward the age the offline line gives.
+    private var reads = OfflineReads()
+
+    /** As Home's: the first load reuses the shared read, a retry reads again.
+     * A server that can't be reached is answered from the phone's copy
+     * ([OfflineAnswers]); the list then says how old it is. */
     fun load(fresh: Boolean = true) {
+        val reads = OfflineReads().also { reads = it }
         viewModelScope.launch {
             _state.update { it.copy(loading = true, error = null) }
             try {
-                val byAlbumArtist = byAlbumArtist()
-                val (artists, view, failure) = withContext(Dispatchers.IO) {
+                val level = appApiLevel()
+                val (artists, view, failure) = withContext(Dispatchers.IO + reads.context()) {
                     coroutineScope {
-                        val a = async { if (byAlbumArtist) api.albumArtists() else api.libraryArtists() }
+                        val a = async { api.listedArtists(level) }
                         val v = async { api.profileView() }
                         val f = async { if (fresh) shared.reload() else shared.ensureLoaded() }
                         Triple(a.await(), v.await(), f.await())
                     }
                 }
-                withContext(Dispatchers.IO) { cache.write(artists, System.currentTimeMillis()) }
                 _state.update {
-                    it.copy(loading = false, artists = artists, error = failure, offlineSince = null,
+                    it.copy(loading = false, artists = artists, error = failure, offlineSince = reads.oldestCopy,
                             coverGrid = view.coverViewMode == "grid", showReissueYear = view.showReissueYear)
                 }
-            } catch (e: UnauthorizedException) {
-                // Only a server that can't be reached falls back. One that answered
-                // with an error, a refused token above all, says so as it always did.
-                _state.update { it.copy(loading = false, error = e.message) }
-            } catch (e: ServerErrorException) {
-                _state.update { it.copy(loading = false, error = e.message) }
             } catch (e: IOException) {
-                val saved = withContext(Dispatchers.IO) { cache.read() }
-                _state.update {
-                    if (saved != null) {
-                        it.copy(loading = false, artists = saved.artists, offlineSince = saved.readAt)
-                    } else {
-                        it.copy(loading = false, error = e.message)
-                    }
-                }
+                // No copy, or a server that answered with an error (a refused
+                // token above all): said as it always was.
+                _state.update { it.copy(loading = false, error = shared.failure("reading the library", e)) }
             } catch (e: JSONException) {
-                _state.update { it.copy(loading = false, error = e.message) }
+                _state.update { it.copy(loading = false, error = shared.failure("reading the library", e)) }
             }
         }
     }
@@ -171,21 +173,22 @@ class LibraryViewModel(
     /** Opens [target]'s artist page, for [AppState.openInLibrary]. */
     fun open(target: LibraryTarget) {
         selectArtist(target.artist)
-        _state.update { it.copy(scrollToAlbum = target.album, openAlbum = target.album.takeIf { _ -> target.details }) }
+        val album = target.album.takeIf { target.details }
+        _state.update { it.copy(scrollToAlbum = target.album, openAlbum = album, returnHome = target.fromHome && album != null) }
     }
 
     /** Opens [album] of the selected artist on its own page. */
     fun openAlbum(album: String) = _state.update {
-        it.copy(openAlbum = album, tappedAppearsOn = null, albumTracks = emptyList(), albumTracksLoading = true)
+        it.copy(openAlbum = album, tappedAppearsOn = null, albumTracks = emptyList(), albumTracksLoading = true, returnHome = false)
     }
 
     /** Opens an album the selected artist appears on, whole, with theirs marked. */
     fun openAppearsOn(album: AppearsOnAlbum) = _state.update {
-        it.copy(openAlbum = album.album, tappedAppearsOn = album, albumTracks = emptyList(), albumTracksLoading = true)
+        it.copy(openAlbum = album.album, tappedAppearsOn = album, albumTracks = emptyList(), albumTracksLoading = true, returnHome = false)
     }
 
     fun closeAlbum() = _state.update {
-        it.copy(openAlbum = null, tappedAppearsOn = null, albumTracks = emptyList(), albumTracksLoading = false)
+        it.copy(openAlbum = null, tappedAppearsOn = null, albumTracks = emptyList(), albumTracksLoading = false, returnHome = false)
     }
 
     private suspend fun byAlbumArtist() = appApiLevel() >= APP_API_ALBUM_ARTISTS
@@ -195,9 +198,13 @@ class LibraryViewModel(
         _state.update { it.copy(albumTracksLoading = true) }
         viewModelScope.launch {
             val failure = guarded {
-                val tracks = withContext(Dispatchers.IO) { api.albumTracks(artist, album) }
+                val tracks = withContext(Dispatchers.IO + reads.context()) { api.albumTracks(artist, album) }
                 _state.update {
-                    if (it.openAlbumArtist == artist && it.openAlbum == album) it.copy(albumTracks = tracks, albumTracksLoading = false) else it
+                    if (it.openAlbumArtist == artist && it.openAlbum == album) {
+                        it.copy(albumTracks = tracks, albumTracksLoading = false).copiedFrom(reads)
+                    } else {
+                        it
+                    }
                 }
             }
             // Back to the artist: an empty page would read as an album with no tracks.
@@ -258,9 +265,9 @@ class LibraryViewModel(
         read()
         null
     } catch (e: IOException) {
-        e.message.orEmpty()
+        shared.failure("reading an artist", e)
     } catch (e: JSONException) {
-        e.message.orEmpty()
+        shared.failure("reading an artist", e)
     }
 
     /** The page has scrolled to [LibraryUiState.scrollToAlbum]. */
@@ -271,27 +278,28 @@ class LibraryViewModel(
             it.copy(
                 selectedArtist = artist, albums = emptyList(), similar = emptyList(), albumsLoading = artist != null,
                 scrollToAlbum = null, openAlbum = null, albumTracks = emptyList(), appearsOn = emptyList(), tappedAppearsOn = null,
+                returnHome = false,
             )
         }
         if (artist == null) return
         viewModelScope.launch {
             try {
                 val byAlbumArtist = byAlbumArtist()
-                val albums = withContext(Dispatchers.IO) {
+                val albums = withContext(Dispatchers.IO + reads.context()) {
                     if (byAlbumArtist) api.albumArtistAlbums(artist) else api.libraryAlbums(artist)
                 }
-                _state.update { if (it.selectedArtist == artist) it.copy(albums = albums, albumsLoading = false) else it }
+                _state.update { if (it.selectedArtist == artist) it.copy(albums = albums, albumsLoading = false).copiedFrom(reads) else it }
             } catch (e: IOException) {
-                _state.update { it.copy(albumsLoading = false, error = e.message) }
+                _state.update { it.copy(albumsLoading = false, error = shared.failure("reading an artist's albums", e)) }
             } catch (e: JSONException) {
                 // The same pair load() catches: the answer is parsed here too.
-                _state.update { it.copy(albumsLoading = false, error = e.message) }
+                _state.update { it.copy(albumsLoading = false, error = shared.failure("reading an artist's albums", e)) }
             }
         }
         viewModelScope.launch {
             // Its own read: the artist's page is whole without it.
             val appearsOn = try {
-                if (byAlbumArtist()) withContext(Dispatchers.IO) { api.appearsOn(artist) } else emptyList()
+                if (byAlbumArtist()) withContext(Dispatchers.IO + reads.context()) { api.appearsOn(artist) } else emptyList()
             } catch (ignored: IOException) {
                 emptyList()
             } catch (ignored: JSONException) {
@@ -303,7 +311,7 @@ class LibraryViewModel(
             // Separate on purpose: a slow or unconfigured similarity source
             // must never hold the album pane.
             val similar = try {
-                withContext(Dispatchers.IO) { api.similarArtists(artist) }
+                withContext(Dispatchers.IO + reads.context()) { api.similarArtists(artist) }
             } catch (ignored: IOException) {
                 emptyList()
             } catch (ignored: JSONException) {
@@ -327,7 +335,6 @@ class LibraryViewModel(
                     AppApiClient(app, pairing.serverUrl, pairing.token),
                     AppApiPlaylistClient(app, pairing.serverUrl, pairing.token),
                     shared,
-                    LibraryCache(app, pairing.serverUrl),
                     appApiLevel = { Prefs.appApi(app).first() ?: 0 },
                 )
             }

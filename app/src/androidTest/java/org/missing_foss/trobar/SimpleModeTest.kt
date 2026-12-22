@@ -10,6 +10,7 @@
 package org.missing_foss.trobar
 
 import android.content.res.Configuration
+import androidx.activity.BackEventCompat
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.LocalActivityResultRegistryOwner
 import androidx.compose.foundation.layout.Box
@@ -28,7 +29,6 @@ import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isSelectable
-import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -37,6 +37,8 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import androidx.navigation.NavHostController
+import androidx.navigation.compose.rememberNavController
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import java.util.Locale
@@ -57,7 +59,7 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class SimpleModeTest {
     @get:Rule
-    val compose = createAndroidComposeRule<ComponentActivity>()
+    val compose = androidComposeRule<ComponentActivity>()
 
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
     private lateinit var server: MockWebServer
@@ -111,15 +113,49 @@ class SimpleModeTest {
                         PairedApp(
                             pairing = pairing,
                             treeUri = "content://test/tree",
-                            onServerUrlChanged = {},
-                            onFolderChanged = {},
-                            onUnpair = {},
-                            onReEnroll = {},
+                            host = HostActions({}, {}, {}, {}),
                             sharedLink = SharedLinkIn(sharedLink) {},
                         )
                     }
                 }
             }
+        }
+    }
+
+    /**
+     * Simple mode's own graph, walked like AppShellTest's: during a
+     * predictive back gesture on any page pushed over the Sync screen,
+     * nothing of the Sync screen is drawn (no card over it), and the
+     * finished gesture lands on Sync.
+     */
+    @Test
+    fun noSimpleDestinationDrawsTheCardOnABackGesture() {
+        val pairing = Prefs.Pairing(serverUrl = server.url("/").toString(), token = "test-token")
+        lateinit var nav: NavHostController
+        compose.setContent {
+            CompositionLocalProvider(LocalDeviceProfile provides DAP) {
+                MaterialTheme {
+                    nav = rememberNavController()
+                    SimpleShell(pairing, "content://test/tree", HostActions({}, {}, {}, {}), nav = nav)
+                }
+            }
+        }
+        waitFor(simpleScreen)
+        val routes = compose.runOnIdle { nav.graph.mapNotNull { it.route } }.filter { it != Routes.SYNC }
+        assertTrue("the graph's routes: $routes", routes.containsAll(listOf(Routes.SETTINGS, Routes.ABOUT)))
+        for (route in routes) {
+            compose.runOnIdle { nav.navigate(route.substringBefore("?")) }
+            compose.waitUntil(timeoutMillis = UI_WAIT_MS) { nav.currentBackStackEntry?.destination?.route == route }
+            compose.waitUntil(timeoutMillis = UI_WAIT_MS) { !shows(simpleScreen) } // Sync has left
+            compose.activityRule.scenario.onActivity {
+                it.onBackPressedDispatcher.dispatchOnBackStarted(BackEventCompat(0f, 800f, 0f, BackEventCompat.EDGE_LEFT))
+                it.onBackPressedDispatcher.dispatchOnBackProgressed(BackEventCompat(400f, 800f, 0.5f, BackEventCompat.EDGE_LEFT))
+            }
+            compose.waitForIdle()
+            assertEquals("Sync drawn under $route mid-gesture", false, shows(simpleScreen))
+            compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+            compose.waitUntil(timeoutMillis = UI_WAIT_MS) { nav.currentBackStackEntry?.destination?.route == Routes.SYNC }
+            waitFor(simpleScreen)
         }
     }
 

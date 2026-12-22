@@ -10,7 +10,6 @@ package org.missing_foss.trobar
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -29,7 +28,7 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class AppApiGateTest {
     @get:Rule
-    val compose = createComposeRule()
+    val compose = composeRule()
 
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
     private lateinit var server: MockWebServer

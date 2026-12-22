@@ -7,29 +7,24 @@
 # Pre-push verification gate for trobar-android. Run from the repo root:
 #   dev/verify.sh
 #
-# What blocks a merge is the `build` job in .github/workflows/ci.yml. It
-# compiles the instrumented tests and does not execute them: running them needs
-# an emulator, which that job has no business booting for every push. So an
-# androidTest dependency bump or API change is caught there, and a test that
-# FAILS is not.
+# A pull request is checked by the forge-native CI workflow (the `ci` workflow
+# whose jobs are `tested-tree`, `android` and `guards`). .github/workflows is
+# not run here; it serves the public mirror. The `android` job builds, runs the
+# JVM unit tests, and
+# COMPILES the instrumented tests (`assembleDebugAndroidTest`). It runs none of
+# them: the runner has no emulator.
 #
-# Executing them is the separate `instrumented-tests` job, which boots an
-# emulator and runs the suite. It is deliberately NOT a required status check
-# (see its own comment), so a failure there does not block a merge by itself --
-# read it, do not assume a green merge means those tests passed.
+# This script compiles them too, so a tree whose androidTest no longer compiles
+# fails here before it fails there. It does not run them either: the
+# behavioural suite runs on demand, on a machine with KVM
+# (`./gradlew connectedDebugAndroidTest`). A green run here says nothing about
+# whether those tests pass.
 #
-# This script does not run them either. Locally the behavioural suite executes
-# on demand, on a machine with KVM. A green run here says nothing about whether
-# those tests pass.
+# When this header and the workflow disagree, the workflow is right.
 #
-# (An earlier version of this header described a CI arrangement that no longer
-# matched the workflow beside it. Recorded because the claim was accurate when
-# written and became false without anything editing it: when this paragraph and
-# the workflow disagree, the workflow is right.)
-#
-# Two checks here have no counterpart in the workflow beside it: the leak scan,
-# which needs a pattern list that is deliberately not in this repository, and
-# the tracker-reference check. Neither can be relied on from a CI result.
+# One check here has no counterpart in the forge's workflow: the leak scan,
+# which needs a pattern list that is deliberately not in this repository. It
+# cannot be relied on from a CI result.
 #
 # Signed release builds are separate and local; the build.gradle.kts guard
 # pins the canonical key.
@@ -39,6 +34,9 @@ step() { echo; echo "== $1 =="; }
 
 step "debug build"
 ./gradlew assembleDebug && echo ok || fail=1
+
+step "instrumented tests compile (app/src/androidTest; not run)"
+./gradlew assembleDebugAndroidTest && echo ok || fail=1
 
 step "JVM unit tests (app/src/test, no device)"
 ./gradlew testDebugUnitTest && echo ok || fail=1
@@ -63,9 +61,10 @@ step "resource strings fit aapt2 (32,767 bytes)"
 # script runs in the forge's CI.
 python3 dev/check_res_attr_size.py || fail=1
 
-step "translations (EN/FR parity — MissingTranslation lint, #52)"
+step "lint: EN/FR parity and calls above minSdk (MissingTranslation, NewApi)"
 # A new string without a values-fr/ counterpart (or a dangling FR whose EN was
-# removed) fails the build — scoped to those two lint checks in build.gradle.kts.
+# removed), or a call newer than minSdk, fails the build -- scoped to those
+# lint checks in build.gradle.kts.
 ./gradlew lintDebug && echo ok || fail=1
 
 step "call sites the device tests can't reach (source check)"
@@ -165,6 +164,9 @@ dev/guards/verify-vendored.sh || fail=1
 
 step "themed icons and launcher components (icon packs)"
 python3 dev/guards/check-android-launcher.py || fail=1
+
+step "GitHub workflow actions: allowed, SHA-pinned, Node.js 24"
+python3 dev/guards/check-workflow-actions.py || fail=1
 
 step "Tracker references in published prose"
 # Public docs must stand alone: an issue number that outlives the tracker it

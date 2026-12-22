@@ -13,17 +13,19 @@ import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onChildAt
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import kotlinx.coroutines.runBlocking
 import okhttp3.mockwebserver.MockWebServer
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -33,7 +35,7 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class HomeScreenTest {
     @get:Rule
-    val compose = createComposeRule()
+    val compose = composeRule()
 
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
     private lateinit var server: MockWebServer
@@ -46,6 +48,7 @@ class HomeScreenTest {
 
     @Before
     fun startServer() {
+        OfflineAnswers.clear(context)
         api = FakeDashboardApi()
         server = MockWebServer()
         server.dispatcher = api
@@ -111,6 +114,87 @@ class HomeScreenTest {
         val written = api.patches.last().getJSONArray("order").let { a -> List(a.length()) { a.getString(it) } }
         assertEquals("zzz", written[1]) // still there, still second
         assertEquals(listOf("devices", "zzz", "library", "suggestions", "recently_added", "recently_released", "most_played").sorted(), written.sorted())
+    }
+
+    @Test
+    fun aHomeThatCouldNotBeReadSaysSoNeverThatEveryWidgetIsOff() {
+        api.dropEverything = true
+        setScreen()
+        compose.waitUntil(timeoutMillis = UI_WAIT_MS) { compose.onAllNodesWithTag("home_unread").fetchSemanticsNodes().isNotEmpty() }
+        compose.onAllNodesWithText("Your dashboard is empty", substring = true).assertCountEquals(0)
+        api.dropEverything = false
+        compose.onNodeWithText("Retry").performClick()
+        waitForText("library shows 42 tracks")
+        compose.onAllNodesWithTag("home_unread").assertCountEquals(0)
+        compose.onAllNodesWithTag("home_offline").assertCountEquals(0)
+    }
+
+    @Test
+    fun offlineHomeShowsWhatItLastReadAndSaysHowOld() {
+        api.disabled = mutableListOf("most_played", "suggestions", "recently_added", "recently_released", "devices")
+        setScreen()
+        waitForText("library shows 42 tracks")
+        compose.onAllNodesWithTag("home_offline").assertCountEquals(0)
+        api.dropEverything = true
+        vm.load()
+        compose.waitUntil(timeoutMillis = UI_WAIT_MS) { compose.onAllNodesWithTag("home_offline").fetchSemanticsNodes().isNotEmpty() }
+        waitForText("Offline · last read from the server")
+        compose.onNodeWithText("library shows 42 tracks", substring = true).assertExists()
+        compose.onAllNodesWithText("Could not load", substring = true).assertCountEquals(0)
+        api.dropEverything = false
+        compose.onNodeWithText("Retry").performClick()
+        compose.waitUntil(timeoutMillis = UI_WAIT_MS) { compose.onAllNodesWithTag("home_offline").fetchSemanticsNodes().isEmpty() }
+        waitForText("library shows 42 tracks")
+    }
+
+    @Test
+    fun aWidgetAnsweredFromTheCopyGivesHomeItsAge() {
+        // The catalog and the settings are read live; only the widget's own
+        // read falls back on the copy, so the age can come from nowhere else.
+        api.disabled = mutableListOf("most_played", "suggestions", "recently_added", "recently_released", "devices")
+        setScreen()
+        waitForText("library shows 42 tracks")
+        api.dropRoutes = setOf("/api/app/library/stats")
+        compose.runOnIdle { vm.load() }
+        compose.waitUntil(timeoutMillis = UI_WAIT_MS) { compose.onAllNodesWithTag("home_offline").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("library shows 42 tracks", substring = true).assertExists()
+        compose.onAllNodesWithText("Could not load", substring = true).assertCountEquals(0)
+    }
+
+    @Test
+    fun offlineHomeWithEveryWidgetOffStillKnowsItsAge() {
+        // No widget load to set the age: it is the catalog's and the settings' own.
+        api.disabled = mutableListOf("library", "most_played", "suggestions", "recently_added", "recently_released", "devices")
+        setScreen()
+        compose.waitUntil(timeoutMillis = UI_WAIT_MS) { vm.state.value.catalogRead && !vm.state.value.loading }
+        assertNull(vm.state.value.offlineSince)
+        api.dropEverything = true
+        compose.runOnIdle { vm.load() }
+        compose.waitUntil(timeoutMillis = UI_WAIT_MS) { vm.state.value.offlineSince != null }
+        assertTrue(vm.state.value.catalogRead)
+        // The empty dashboard says it too, and the line goes once the server answers.
+        compose.waitUntil(timeoutMillis = UI_WAIT_MS) { compose.onAllNodesWithTag("home_offline").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("home_empty").assertExists()
+        waitForText("Offline · last read from the server")
+        api.dropEverything = false
+        compose.onNodeWithText("Retry").performClick()
+        // Retry reloads through the spinner: the line goes before the empty dashboard is back.
+        compose.waitUntil(timeoutMillis = UI_WAIT_MS) {
+            compose.onAllNodesWithTag("home_offline").fetchSemanticsNodes().isEmpty() &&
+                compose.onAllNodesWithTag("home_empty").fetchSemanticsNodes().isNotEmpty()
+        }
+    }
+
+    @Test
+    fun offlinePullToRefreshShowsTheCopyNotAnError() {
+        api.disabled = mutableListOf("most_played", "suggestions", "recently_added", "recently_released", "devices")
+        setScreen()
+        waitForText("library shows 42 tracks")
+        runBlocking { shared.reload() } // who this phone is, its devices and basket: read once online
+        api.dropEverything = true
+        compose.runOnIdle { vm.refresh() }
+        compose.waitUntil(timeoutMillis = UI_WAIT_MS) { !vm.state.value.refreshing && vm.state.value.offlineSince != null }
+        assertNull(vm.state.value.error)
     }
 
     @Test

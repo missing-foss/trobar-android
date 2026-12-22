@@ -1,0 +1,5 @@
+• Plays from other music apps can count too, sent to your scrobbling services through the server (off until you turn it on).
+• Switch scrobbling services and Keep plays from the phone; the server's notifications on Home.
+• Offline, every screen shows what it last read.
+• Sync can ask before re-downloading deleted tracks, and about tracks gone from the server.
+• Android 17: local-network access.

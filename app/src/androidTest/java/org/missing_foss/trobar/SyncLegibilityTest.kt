@@ -11,7 +11,6 @@ import android.app.Notification
 import android.net.Uri
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -41,12 +40,13 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class SyncLegibilityTest {
     @get:Rule
-    val compose = createComposeRule()
+    val compose = composeRule()
 
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
     private lateinit var tempDir: File
     private lateinit var server: MockWebServer
     private var changesJson = ""
+    @Volatile private var dropFiles = false // the file route cuts the connection mid-body
     private val defaultFree = SyncEngine.freeSpaceOf
     private val defaultOpen = SyncEngine.openOutput
 
@@ -59,6 +59,9 @@ class SyncLegibilityTest {
                     val path = request.path ?: ""
                     return when {
                         path.startsWith("/api/device/changes") -> MockResponse().setBody(changesJson)
+                        path.startsWith("/api/device/file/") && dropFiles -> MockResponse()
+                            .setBody(Buffer().write(ByteArray(SIZE) { 1 }))
+                            .setSocketPolicy(okhttp3.mockwebserver.SocketPolicy.DISCONNECT_DURING_RESPONSE_BODY)
                         path.startsWith("/api/device/file/") -> MockResponse().setBody(Buffer().write(ByteArray(SIZE) { 1 }))
                         else -> MockResponse().setBody("{}")
                     }
@@ -100,9 +103,12 @@ class SyncLegibilityTest {
         changes(tracks(3))
         val seen = CopyOnWriteArrayList<SyncProgress>()
         run { seen.add(it) }
-        assertEquals(SyncPlan(3, 3L * SIZE, FREE), seen.first().plan)
-        assertEquals(0, seen.first().done)
-        assertEquals(listOf(seen.first()), seen.filter { it.plan != null })
+        // Before it, only the check for files deleted from the phone.
+        assertEquals(SyncProgress(0, 0, checking = true), seen.first())
+        val first = seen[1]
+        assertEquals(SyncPlan(3, 3L * SIZE, FREE), first.plan)
+        assertEquals(0, first.done)
+        assertEquals(listOf(first), seen.filter { it.plan != null })
     }
 
     @Test
@@ -120,7 +126,23 @@ class SyncLegibilityTest {
         val result = run()
         assertEquals(2, result.failed)
         assertEquals(setOf("A/B/1.flac", "A/B/2.flac"), result.failures.map { it.path }.toSet())
-        assertTrue(result.failures.all { "Connection reset" in it.reason })
+        // Writing to the folder failed: said as the storage's failure, in
+        // the app's words, never the exception's own message.
+        assertTrue(result.failures.all { it.reason == context.getString(R.string.file_write_failed) })
+        assertTrue(result.failures.none { "Connection reset" in it.reason })
+    }
+
+    @Test
+    fun aDownloadTheServerCutsOffSaysItCouldNotReachItNeverWhere() {
+        dropFiles = true
+        changes(tracks(1))
+        val result = run()
+        assertEquals(1, result.failed)
+        assertEquals(context.getString(R.string.request_unreachable), result.failures.single().reason)
+        val shown = result.error.orEmpty() + result.failures.joinToString { it.reason }
+        for (raw in listOf("127.0.0.1", "localhost", "http://", "stream")) {
+            assertTrue("$raw in: $shown", raw !in shown)
+        }
     }
 
     @Test
@@ -152,6 +174,13 @@ class SyncLegibilityTest {
         assertTrue(text(9), "9" in text(9) && "GB" !in text(9))
     }
 
+    /** The shade says what Settings says while the run checks the phone's files. */
+    @Test
+    fun whileTheRunChecksTheNotificationSaysSo() {
+        val n = SyncWorker.buildNotification(context, 0, 0, scanning = false, checking = true)
+        assertEquals("Checking the files on this phone…", n.extras.getCharSequence(Notification.EXTRA_TEXT).toString())
+    }
+
     @Test
     fun aPlanWithoutFreeSpaceLeavesItOut() {
         assertEquals("1 track, 0.1 GB to download", syncPlanText(context, SyncPlan(1, 100_000_000L, null)))
@@ -166,6 +195,16 @@ class SyncLegibilityTest {
         assertEquals("2 hours ago", at(HOUR * 2))
         assertEquals("3 days ago", at(DAY * 3))
         assertEquals("il y a 2 heures", at(HOUR * 2, Locale.FRENCH))
+    }
+
+    @Test
+    fun aServerTimestampReadsLowerCaseMidSentence() {
+        // 2026-09-20 10:00:00 UTC, read four days later.
+        val now = java.time.Instant.parse("2026-09-24T10:00:00Z").toEpochMilli()
+        assertEquals("il y a 4 jours", relativeTime("2026-09-20 10:00:00", now, Locale.FRENCH))
+        assertEquals("4 days ago", relativeTime("2026-09-20 10:00:00", now, Locale.ENGLISH))
+        // Not the server's format: its own text, untouched.
+        assertEquals("yesterday-ish", relativeTime("yesterday-ish", now, Locale.ENGLISH))
     }
 
     private fun setCard(status: SyncStatus = SyncStatus(SyncPhase.IDLE)) {
@@ -184,7 +223,7 @@ class SyncLegibilityTest {
             Prefs.recordSyncResult(context, System.currentTimeMillis() - 2 * HOUR, "x", failed = 3, failures = failures)
         }
         setCard()
-        waitForText("Last sync: 2 hours ago · 3 failed")
+        waitForText("Last synced to this phone: 2 hours ago · 3 failed")
         waitForText("Aphelion/02 Parallax.flac\nConnection reset")
         waitForText("and 2 more")
         compose.onNodeWithText("Clear").performClick()

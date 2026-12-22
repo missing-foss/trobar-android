@@ -35,7 +35,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
     <string name="enroll_code_expiry_note">The code is single-use and expires 10 minutes after it\'s shown.</string>
     <string name="enroll_button">Enroll</string>
     <string name="enroll_back">Back</string>
-    <string name="enroll_failed_generic">Enrollment failed</string>
     <string name="clear_error_button">Clear</string>
 
     <string name="folder_picker_title">Sync folder</string>
@@ -60,9 +59,14 @@ SPDX-License-Identifier: GPL-3.0-or-later
         <item quantity="one">%1$d failed</item>
         <item quantity="other">%1$d failed</item>
     </plurals>
+    <plurals name="sync_still_missing">
+        <item quantity="one">%1$d track is still missing: it could not be downloaded again</item>
+        <item quantity="other">%1$d tracks are still missing: they could not be downloaded again</item>
+    </plurals>
 
     <string name="settings_title">Settings</string>
     <string name="sync_in_progress">Sync in progress…</string>
+    <string name="sync_checking_files">Checking the files on this phone…</string>
     <string name="sync_now_button">Sync now</string>
     <string name="sync_indicator_waiting">The sync is waiting to start.</string>
     <string name="sync_indicator_failed">The last sync failed. Details in Settings.</string>
@@ -94,22 +98,21 @@ SPDX-License-Identifier: GPL-3.0-or-later
     <string name="server_owned_hint_two">Change the name and the format on the server, under Devices.</string>
     <string name="artist_images_description">Whether the sync writes artist.jpg into each artist\'s folder, and at what size. Saved on the server.</string>
     <string name="artist_images_needs_newer_server">This server can\'t take that from the phone yet. Change it on the server, under Devices.</string>
-    <string name="last_sync">Last sync: %1$s</string>
+    <string name="last_sync">Last synced to this phone: %1$s</string>
     <string name="never">never</string>
     <string name="last_error">Last error: %1$s</string>
 
     <string name="save_button">Save</string>
     <string name="cancel_button">Cancel</string>
     <string name="limit_saved">Limit saved</string>
-    <string name="save_failed_generic">Save failed</string>
     <string name="conn_unreachable_title">Can\'t reach the server</string>
-    <string name="conn_unreachable_body">Your server is unavailable right now. Your downloaded music stays on the device.</string>
     <string name="conn_unauthorized_title">Device not recognized</string>
     <string name="conn_unauthorized_body">The server no longer recognizes this device — it may have been reset. Re-enroll to reconnect; your downloaded music stays on the device.</string>
     <string name="conn_retry">Retry</string>
     <string name="conn_re_enroll">Re-enroll</string>
     <string name="conn_change_server">Change server address</string>
     <string name="conn_re_pair">Re-pair</string>
+    <string name="conn_more">More connection options</string>
     <string name="credentials_unreadable_title">Your saved credentials couldn\'t be read</string>
     <string name="credentials_unreadable_body">This can happen after a device reboot. Your library and settings are kept — you\'ll just need to pair again.</string>
     <string name="credentials_unreadable_button">Pair again</string>
@@ -152,12 +155,49 @@ SPDX-License-Identifier: GPL-3.0-or-later
     <string name="missing_files_ask">Ask me</string>
     <string name="missing_files_resync">Resync</string>
     <string name="missing_files_exclude">Leave deleted</string>
-    <plurals name="missing_tracks_notice">
-        <item quantity="one">%1$d track is missing locally</item>
-        <item quantity="other">%1$d tracks are missing locally</item>
+    <string name="sync_finished_summary">Sync finished: %1$s</string>
+    <string name="missing_tracks_show_which">Show which</string>
+    <string name="missing_ask_title">Deleted from this phone</string>
+    <plurals name="missing_ask_intro">
+        <item quantity="one">%1$d track this phone syncs is no longer in the sync folder. What should Trobar do with it?</item>
+        <item quantity="other">%1$d tracks this phone syncs are no longer in the sync folder. What should Trobar do with them?</item>
     </plurals>
-    <string name="missing_tracks_resync_button">Re-download</string>
-    <string name="missing_tracks_exclude_button">Mark as deleted</string>
+    <string name="missing_ask_again">Download again</string>
+    <string name="missing_ask_remove">Remove from sync</string>
+    <string name="missing_ask_all">Every album</string>
+    <plurals name="missing_ask_album_line">
+        <item quantity="one">%1$s · %2$d track</item>
+        <item quantity="other">%1$s · %2$d tracks</item>
+    </plurals>
+    <plurals name="missing_ask_tracks">
+        <item quantity="one">%1$d track</item>
+        <item quantity="other">%1$d tracks</item>
+    </plurals>
+    <string name="missing_ask_remove_note">Removed from the sync for this phone only. Trobar won\'t download them again here.</string>
+    <string name="missing_ask_sync">Sync</string>
+    <string name="missing_ask_not_now">Not now</string>
+    <string name="missing_ask_not_now_note">Not now syncs everything else and leaves these files as they are. Trobar asks again next time.</string>
+    <string name="missing_ask_apply">Apply and sync</string>
+    <string name="missing_ask_waiting">These files wait for your answer: nothing is downloaded again or removed until then.</string>
+    <plurals name="missing_notification_title">
+        <item quantity="one">%1$d track deleted from this phone</item>
+        <item quantity="other">%1$d tracks deleted from this phone</item>
+    </plurals>
+    <string name="missing_notification_text">Download them again, or remove them from this phone\'s sync? Tap to choose album by album.</string>
+    <string name="missing_tracks_hide_which">Hide the list</string>
+    <plurals name="missing_again_done">
+        <item quantity="one">%1$d track downloaded again</item>
+        <item quantity="other">%1$d tracks downloaded again</item>
+    </plurals>
+    <string name="missing_again_none">No track downloaded again</string>
+    <plurals name="missing_again_left">
+        <item quantity="one">%1$d track could not be downloaded again</item>
+        <item quantity="other">%1$d tracks could not be downloaded again</item>
+    </plurals>
+    <plurals name="missing_removed_done">
+        <item quantity="one">%1$d track removed from this phone\'s sync</item>
+        <item quantity="other">%1$d tracks removed from this phone\'s sync</item>
+    </plurals>
 
     <string name="section_sync_conditions">WHEN TO SYNC</string>
     <string name="auto_sync_via_label">Auto-sync</string>
@@ -194,9 +234,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
     <string name="api_error_file">file/%1$d — HTTP error %2$d</string>
 
     <string name="sync_folder_not_found">Sync folder not found — choose it again.</string>
-    <string name="cannot_reach_server">Could not reach the server: %1$s</string>
     <string name="file_creation_failed">could not create file</string>
     <string name="file_rename_failed">could not move the downloaded file into place</string>
+    <string name="file_write_failed">couldn\'t write to the music folder</string>
+    <string name="file_delete_failed">couldn\'t delete it from the music folder</string>
     <string name="empty_response">empty response</string>
     <string name="write_stream_unavailable">write stream unavailable</string>
     <string name="download_failed">download failed</string>
@@ -218,7 +259,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     <string name="update_checking">Checking…</string>
     <string name="update_available">Update available: %1$s — see Releases.</string>
     <string name="update_up_to_date">You are running the latest release (%1$s).</string>
-    <string name="update_check_failed">Could not reach GitHub (%1$s) — try again later.</string>
+    <string name="update_check_failed">Could not reach GitHub. Try again later.</string>
     <string name="support_button">Support on Ko-fi</string>
     <string name="support_note">Support pays for test devices, infrastructure and Claude. Mostly, it buys a good coffee and keeps the motivation going for the next projects.</string>
     <string name="thanks_card_thank">Thank</string>
@@ -260,6 +301,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     <string name="playlists_refresh">Refresh playlists</string>
     <string name="playlists_syncing">Syncing…</string>
     <string name="playlists_empty">No playlists yet. Refresh to read them from your music services.</string>
+    <string name="playlists_unread">The playlists couldn\'t be read from the server, and this phone has no copy yet.</string>
     <string name="playlists_pick_one">Pick a playlist to see its tracks.</string>
     <string name="playlists_shared_by">shared by %1$s</string>
     <string name="playlists_public_link">Added by public link</string>
@@ -288,8 +330,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     <string name="subs_remove_confirm">Remove “%1$s” and the playlist it created?</string>
     <string name="subs_empty">No subscriptions yet.</string>
     <string name="share_target_label">Add to Trobar playlists</string>
-    <string name="sharing_shared">Shared</string>
-    <string name="sharing_private">Private</string>
+    <string name="sharing_label">Shared with other members</string>
     <string name="sharing_shared_hint">Visible to everyone in the household.</string>
     <string name="sharing_private_hint">Only visible to you (and the admin).</string>
     <string name="sharing_make_private">Make private</string>
@@ -324,7 +365,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
     <string name="placeholder_empty">Nothing here yet.</string>
     <string name="app_api_too_old_title">Update the server to use this</string>
     <string name="app_api_too_old_body">This screen needs the server\'s App API (level %1$d), which this server does not offer yet. Syncing keeps working as before.</string>
+    <string name="device_name_unknown">Not known until the server answers</string>
     <string name="app_api_unreachable">Couldn\'t reach the server. Details in Settings.</string>
+    <string name="request_unreachable">Couldn\'t reach the server.</string>
+    <string name="home_load_unreadable">The server\'s answer couldn\'t be read. Try again later.</string>
     <string name="basket_empty">Nothing staged. Double-tap an album in the Library or on Home to add it for the device chosen at the top.</string>
     <plurals name="basket_title_count">
         <item quantity="one">Basket · %1$d item</item>
@@ -335,8 +379,83 @@ SPDX-License-Identifier: GPL-3.0-or-later
         <item quantity="other">%1$d items</item>
     </plurals>
     <string name="basket_this_phone">this phone</string>
+    <string name="basket_for">For</string>
+    <string name="basket_change_target">Change the device</string>
+    <string name="basket_up_to_date">Up to date</string>
+    <string name="basket_up_to_date_this_phone">This phone has everything that is selected for it.</string>
+    <string name="basket_up_to_date_other">%1$s has everything that is selected for it.</string>
+    <plurals name="basket_to_download">
+        <item quantity="one">%1$d track to download</item>
+        <item quantity="other">%1$d tracks to download</item>
+    </plurals>
+    <string name="basket_to_download_explain">Sent to this phone, not downloaded yet.</string>
+    <plurals name="basket_waiting">
+        <item quantity="one">%1$d track waiting</item>
+        <item quantity="other">%1$d tracks waiting</item>
+    </plurals>
+    <string name="basket_waiting_explain">They download the next time %1$s syncs. Sync now is for this phone only.</string>
+    <plurals name="gone_tracks_notice">
+        <item quantity="one">%1$d track is no longer on the server</item>
+        <item quantity="other">%1$d tracks are no longer on the server</item>
+    </plurals>
+    <string name="gone_tracks_explain">Their files left the server\'s library. Your copies stay on this phone, and still play, until you choose.</string>
+    <string name="gone_tracks_explain_no_copy">Trobar tried to download them, but their files left the server. This phone has no copy of them.</string>
+    <string name="gone_tracks_keep">Keep on this device</string>
+    <string name="gone_tracks_delete">Delete from this device</string>
+    <string name="gone_tracks_forget">Forget them</string>
+    <plurals name="gone_tracks_delete_title">
+        <item quantity="one">Delete %1$d track from this phone?</item>
+        <item quantity="other">Delete %1$d tracks from this phone?</item>
+    </plurals>
+    <string name="gone_tracks_delete_body">They\'re no longer on the server, so Trobar can\'t download them again.</string>
+    <string name="gone_tracks_delete_confirm">Delete</string>
+    <plurals name="gone_tracks_kept">
+        <item quantity="one">Kept on this phone: %1$d track. Trobar no longer syncs it and will never delete it.</item>
+        <item quantity="other">Kept on this phone: %1$d tracks. Trobar no longer syncs them and will never delete them.</item>
+    </plurals>
+    <plurals name="replaced_files_notice">
+        <item quantity="one">%1$d old copy left from a format change</item>
+        <item quantity="other">%1$d old copies left from a format change</item>
+    </plurals>
+    <string name="replaced_files_explain">Trobar sent these tracks again in this phone\'s new format. The old files are still here, take %1$s, and Trobar no longer manages them. Nothing is deleted until you choose.</string>
+    <string name="replaced_files_delete">Delete the old files</string>
+    <string name="replaced_files_keep">Keep the old files</string>
+    <plurals name="replaced_files_delete_title">
+        <item quantity="one">Delete %1$d old file?</item>
+        <item quantity="other">Delete %1$d old files?</item>
+    </plurals>
+    <string name="replaced_files_delete_body">Each track stays on this phone in its new format.</string>
+    <plurals name="replaced_files_kept">
+        <item quantity="one">Kept: %1$d old file. Trobar will never delete it.</item>
+        <item quantity="other">Kept: %1$d old files. Trobar will never delete them.</item>
+    </plurals>
+    <plurals name="other_files_note">
+        <item quantity="one">This folder isn\'t only Trobar\'s: it also holds %1$d music file (%2$s) that Trobar didn\'t put here.</item>
+        <item quantity="other">This folder isn\'t only Trobar\'s: it also holds %1$d music files (%2$s) that Trobar didn\'t put here.</item>
+    </plurals>
+    <string name="other_files_offer_label">Offer them for deletion</string>
+    <string name="other_files_offer_description">After a sync, the basket lists the music Trobar didn\'t put here, for you to delete or keep. Off by default: Trobar never touches those files.</string>
+    <plurals name="other_files_notice">
+        <item quantity="one">%1$d music file here that Trobar didn\'t put</item>
+        <item quantity="other">%1$d music files here that Trobar didn\'t put</item>
+    </plurals>
+    <string name="other_files_explain">They take %1$s. They\'re yours: Trobar deletes none of them unless you choose to. Keep them, and Trobar never lists them again.</string>
+    <string name="other_files_delete">Delete these files</string>
+    <string name="other_files_keep">Keep them</string>
+    <plurals name="other_files_delete_title">
+        <item quantity="one">Delete %1$d file?</item>
+        <item quantity="other">Delete %1$d files?</item>
+    </plurals>
+    <string name="other_files_delete_body">Trobar didn\'t put them here and has no copy: once deleted from this phone, they\'re gone.</string>
+    <plurals name="other_files_kept">
+        <item quantity="one">Kept: %1$d file. Trobar will never list it again.</item>
+        <item quantity="other">Kept: %1$d files. Trobar will never list them again.</item>
+    </plurals>
+    <string name="basket_last_seen">Last seen %1$s</string>
+    <string name="basket_never_seen">Never seen</string>
     <string name="basket_send">Send</string>
     <string name="basket_send_device">Send %1$s</string>
+    <string name="basket_sending">Sending…</string>
     <string name="basket_sync_started">The sync has started.</string>
     <string name="basket_show_sync">Show</string>
     <string name="basket_clear">Clear</string>
@@ -377,7 +496,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     </plurals>
     <string name="library_sort_name">Name</string>
     <string name="library_sort_albums">Albums</string>
-    <string name="library_offline">Offline · last updated %1$s</string>
+    <string name="library_offline">Offline · last read from the server %1$s</string>
     <string name="library_retry">Retry</string>
     <string name="library_search_clear">Clear the search</string>
     <string name="widget_months_fewer">One month fewer</string>
@@ -397,7 +516,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
     <string name="album_add_to_playlist">Add to playlist…</string>
     <string name="library_also_appears_on">Also appears on</string>
     <string name="library_appears_on_hint">Albums by other artists with %1$s on them. Selecting one syncs only %1$s\'s tracks on it.</string>
-    <string name="library_appears_on_count">appears on %1$d</string>
+    <plurals name="library_appears_on_count">
+        <item quantity="one">appears on %1$d album</item>
+        <item quantity="other">appears on %1$d albums</item>
+    </plurals>
     <string name="album_only_theirs">Add to basket adds only %1$s\'s tracks: %2$d of %3$d.</string>
     <string name="selection_artist_on_album">%1$s on %2$s</string>
     <plurals name="selection_tracks_of">
@@ -407,6 +529,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
     <plurals name="selection_whole_album">
         <item quantity="one">whole album, %1$d track</item>
         <item quantity="other">whole album, %1$d tracks</item>
+    </plurals>
+    <plurals name="selection_removed_here">
+        <item quantity="one">%1$d track removed from sync</item>
+        <item quantity="other">%1$d tracks removed from sync</item>
     </plurals>
     <string name="library_pick_an_artist">Pick an artist to see its albums.</string>
     <string name="library_sync_entire_artist">Sync entire artist</string>
@@ -462,6 +588,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     <string name="widget_unavailable">Not available in the app yet. It keeps its place in your order.</string>
     <string name="widget_failed">Could not load.</string>
     <string name="dashboard_empty">Your dashboard is empty — every widget is turned off.</string>
+    <string name="home_unread">Home couldn\'t be read from the server, and this phone has no copy yet.</string>
     <string name="dashboard_choose_widgets">Choose widgets</string>
     <string name="widget_prefs_title">Home widgets</string>
     <string name="widget_prefs_section_widgets">WIDGETS</string>
@@ -533,5 +660,113 @@ SPDX-License-Identifier: GPL-3.0-or-later
     <string name="playlists_sort_availability">Availability</string>
     <string name="playlists_sort_most_tracks">Most tracks</string>
     <string name="playlists_sort_newest">Newest in Trobar</string>
-    <string name="playlists_sort_name">Name (A–Z)</string>
+    <string name="playlists_sort_name">Name</string>
+    <string name="playlists_sort_ascending">Ascending</string>
+    <string name="playlists_sort_descending">Descending</string>
+    <string name="playlists_sort_state_ascending">Sort: %1$s, ascending</string>
+    <string name="playlists_sort_state_descending">Sort: %1$s, descending</string>
+    <!-- Android 17 local-network permission -->
+    <string name="local_network_title">Local network access</string>
+    <string name="local_network_why">Your server is on this network. Android asks you to let Trobar reach it. Nothing else uses this access. Android lists this under Nearby devices.</string>
+    <string name="local_network_continue">Continue</string>
+    <string name="local_network_refused_title">Trobar can\'t reach your server</string>
+    <string name="local_network_refused_body">Without local network access, Trobar can\'t reach a server on this network, so enrollment can\'t finish. Servers reached over the internet don\'t need it.</string>
+    <string name="local_network_refused_how">Allow it later in Android\'s settings: Apps → Trobar → Permissions → Nearby devices.</string>
+    <string name="local_network_open_settings">Open settings</string>
+    <string name="local_network_try_again">Try again</string>
+    <string name="conn_indicator_local_network">Sync paused: Trobar needs local network access. Details in Settings.</string>
+    <string name="local_network_paused_title">Sync paused</string>
+    <string name="local_network_paused_body">Since the update, Android needs your permission before Trobar can reach a server on your home network.</string>
+    <string name="local_network_allow">Allow</string>
+    <string name="notification_channel_attention">Sync needs you</string>
+    <string name="notification_channel_results">Sync results</string>
+    <string name="local_network_notification_text">Tap to allow local network access.</string>
+    <string name="local_network_allowed">Allowed</string>
+    <string name="local_network_not_allowed">Not allowed</string>
+    <string name="local_network_row_description">Needed to reach a server on your home network. Not needed for a server on the internet.</string>
+    <!-- The server's notifications (#737) -->
+    <string name="server_notif_section">Notifications</string>
+    <string name="server_notif_settings_title">Server notifications</string>
+    <string name="server_notif_tile_off">Off</string>
+    <string name="server_notif_tile_in_app">In the app</string>
+    <string name="server_notif_tile_on">In the app and as Android notifications</string>
+    <string name="server_notif_switch_in_app">Show the server\'s notifications</string>
+    <string name="server_notif_switch_in_app_desc">What needs doing on the server, at the top of Home</string>
+    <string name="server_notif_switch_android">Also as Android notifications</string>
+    <string name="server_notif_switch_android_desc">Once for each new one, checked when the app syncs</string>
+    <string name="server_notif_settings_explain">The same list as the bell on the server\'s web page. Dismissing one here dismisses it there too.</string>
+    <string name="server_notif_card_title">Notifications (%1$d)</string>
+    <string name="server_notif_group_mine">For you</string>
+    <string name="server_notif_group_server">For everyone on this server</string>
+    <string name="server_notif_opens_browser">Opens the server\'s page that fixes it, in your browser.</string>
+    <string name="server_notif_dismiss">Dismiss</string>
+    <string name="server_notif_android_off">Android notifications are off for Trobar. Tap to allow them in Android settings.</string>
+    <string name="notification_channel_server">Server notifications</string>
+
+    <!-- Scrobbling other apps' music -->
+    <string name="section_scrobble">Other apps</string>
+    <string name="scrobble_tile_label">Scrobble other apps</string>
+    <string name="scrobble_tile_off">Off</string>
+    <string name="scrobble_title">Scrobble other apps</string>
+    <string name="scrobble_optin_headline">Send what other apps play to your services</string>
+    <string name="scrobble_optin_body">Trobar sends what the music apps you switch on play to your services, through your own Trobar server. Each app starts off.</string>
+    <string name="scrobble_optin_reads_label">What Trobar reads</string>
+    <string name="scrobble_optin_reads">For the apps you switch on only: the title, artist, album, length, genre and type (song, podcast…) of what is playing, and whether it is playing or paused.</string>
+    <string name="scrobble_optin_never_label">What it never does</string>
+    <string name="scrobble_optin_never_1">Read your notifications\' text, or what an app you leave off is playing: of those, only their name and when they play, so you can switch them on.</string>
+    <string name="scrobble_optin_never_2">Send anything anywhere but your own Trobar server.</string>
+    <string name="scrobble_optin_never_3">Control playback, or keep what was played once it has been sent: for each app, only when it last played and how many of its plays counted.</string>
+    <string name="scrobble_optin_android_warning">You can take the access back at any time in Android\'s settings.</string>
+    <string name="scrobble_optin_android_claims">Android will warn that Trobar could read all your notifications, messages included, and reply to them. Trobar reads no notification and replies to nothing: “notification access” is the only way Android lets an app see what other apps are playing.</string>
+    <string name="scrobble_optin_android_settings">Android\'s warning also says Trobar could manage and activate Modes, and change related settings. Android lists that for every app with notification access; Trobar doesn\'t use it.</string>
+    <string name="scrobble_optin_allow">Allow notification access</string>
+    <string name="scrobble_optin_no_service">Nothing would be sent yet: no service is on under “Also send my plays to” in your profile on the Trobar server. Choose one first.</string>
+    <string name="scrobble_optin_keep_off">Nothing would be sent: “Keep plays from my devices” is off in your profile on the Trobar server. Turn it on first.</string>
+    <string name="scrobble_optin_details">What Trobar reads, and what it never does</string>
+    <string name="scrobble_locked_title">Installed from a file? Android may grey out the switch</string>
+    <string name="scrobble_locked_steps">If it\'s greyed out:\n1. Tap the greyed Trobar switch once, then close Android\'s message “App was denied access”.\n2. Open App info, then the three-dot menu → Allow restricted settings. If Android asks, confirm with your PIN or fingerprint.\n3. Come back here and allow access again.</string>
+    <string name="scrobble_locked_app_info">Open App info</string>
+    <string name="scrobble_section_apps">Apps seen playing</string>
+    <string name="scrobble_apps_explain">Only the apps you switch on are scrobbled. An app appears here once it has played something.</string>
+    <string name="scrobble_app_seen">Last played %1$s · nothing counted yet</string>
+    <plurals name="scrobble_app_counted">
+        <item quantity="one">Last played %2$s · %1$d play counted</item>
+        <item quantity="other">Last played %2$s · %1$d plays counted</item>
+    </plurals>
+    <string name="scrobble_double_warning">%1$s is also installed and may scrobble the same apps. Leave an app on in only one of them, or its plays count twice.</string>
+    <string name="scrobble_section_services">Sent to</string>
+    <string name="scrobble_service_on">On</string>
+    <string name="scrobble_service_off">Off: these plays don\'t go there</string>
+    <string name="scrobble_services_change">Choose services</string>
+    <string name="scrobble_services_change_where">On your profile on the Trobar server</string>
+    <string name="scrobble_apps_none">No app has played anything yet. Play something in a music app, and it appears here, switched off.</string>
+    <string name="scrobble_keep_off">Your account doesn\'t keep plays from its devices, so the server stores none of these. Turn it on in your profile on the Trobar server.</string>
+    <string name="scrobble_keep_off_tap">Your account doesn\'t keep plays from its devices, so the server stores none of these. Tap to keep them.</string>
+    <string name="scrobble_services_none">No service is connected to your account yet.</string>
+    <string name="scrobble_services_connect">Connect a service</string>
+    <string name="scrobble_services_connect_more">Connect another service</string>
+    <string name="scrobble_section_account">Your account</string>
+    <string name="scrobble_keep">Keep plays</string>
+    <string name="scrobble_keep_scope">For the whole account: all your devices</string>
+    <string name="scrobble_keep_stop_title">Stop keeping plays?</string>
+    <string name="scrobble_keep_stop_text">The server will store no more plays from any device of this account, so none will be sent to your services either. Plays already stored stay.</string>
+    <string name="scrobble_keep_stop_button">Stop keeping</string>
+    <string name="scrobble_services_unknown">This server doesn\'t say where plays go. Check your profile on the Trobar server.</string>
+    <string name="scrobble_service_failing">On, but the last send failed</string>
+    <string name="scrobble_access">Notification access</string>
+    <string name="scrobble_access_given">Allowed · change it in Android\'s settings</string>
+    <plurals name="scrobble_tile_on">
+        <item quantity="one">%1$d app on</item>
+        <item quantity="other">%1$d apps on</item>
+    </plurals>
+    <string name="scrobble_section_rules">When a play counts</string>
+    <string name="scrobble_percent_label">Share of the track played</string>
+    <string name="scrobble_percent_value">%1$d%%</string>
+    <string name="scrobble_percent_rule">A play counts once %1$d%% of the track has played. Tracks under 30 seconds never count. When the app doesn\'t give the length: after 4 minutes.</string>
+    <string name="scrobble_music_only">Music only</string>
+    <string name="scrobble_music_only_description">Skip podcasts and audiobooks, by what the playing app says about each item</string>
+    <plurals name="scrobble_waiting">
+        <item quantity="one">%1$d play waiting to be sent: it goes within a few minutes, or at the latest with the next sync.</item>
+        <item quantity="other">%1$d plays waiting to be sent: they go within a few minutes, or at the latest with the next sync.</item>
+    </plurals>
 </resources>

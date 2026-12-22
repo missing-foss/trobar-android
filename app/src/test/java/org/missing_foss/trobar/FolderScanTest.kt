@@ -45,6 +45,19 @@ class FolderScanTest {
     }
 
     @Test
+    fun listsEachForeignFileByItsPathInTheFolder() {
+        // Settings offers these for deletion, so each must be findable again
+        // from the folder's root, not just counted.
+        val tree = FakeTree(mapOf(
+            "root" to listOf(dir("d1", "Bob"), file("ours.flac", 900), file("cover.jpg", 50)),
+            "d1" to listOf(file("Low Tide.mp3", 300)),
+        ))
+        val scan = walkForeignAudio("root", setOf("ours.flac")) { tree.list(it) }
+        assertEquals(listOf(ReplacedFileInfo("Bob/Low Tide.mp3", 300)), scan.foreignFiles)
+        assertEquals(scan.foreignFileCount, scan.foreignFiles.size)
+    }
+
+    @Test
     fun excludesFilesTheServerAlreadyCounts() {
         // The server counts its own tracks in the budget already; counting
         // them here as well would charge the folder twice for them.

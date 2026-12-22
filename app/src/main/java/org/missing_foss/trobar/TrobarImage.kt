@@ -18,6 +18,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import coil3.compose.AsyncImagePainter
 import coil3.compose.SubcomposeAsyncImage
+import coil3.compose.SubcomposeAsyncImageContent
 import coil3.request.ImageRequest
 import coil3.request.crossfade
 
@@ -25,7 +26,12 @@ import coil3.request.crossfade
  * glyph on a muted ground while loading and when the server has no picture
  * (a 404 is the normal outcome for many artists), so a grid keeps its shape
  * and never shows a broken image. Callers give the size; a square in a grid
- * is `Modifier.aspectRatio(1f)`. [onState] exists for tests. */
+ * is `Modifier.aspectRatio(1f)`. [onState] exists for tests.
+ *
+ * A picture already in memory shows at once, whatever size it was decoded
+ * at. The loader only reuses a decoded picture at least as large as the
+ * slot, so a cover first shown in a smaller slot (a Home widget, then the
+ * artist's page) would otherwise load again behind the glyph. */
 @Composable
 fun TrobarImage(
     url: String?,
@@ -38,7 +44,7 @@ fun TrobarImage(
     val context = LocalContext.current
     val loader = remember(pairing) { TrobarImages.loader(context, pairing) }
     val request = remember(url) {
-        ImageRequest.Builder(context).data(url).crossfade(true).build()
+        ImageRequest.Builder(context).data(url).placeholderMemoryCacheKey(url).crossfade(true).build()
     }
     SubcomposeAsyncImage(
         model = request,
@@ -49,7 +55,13 @@ fun TrobarImage(
         onLoading = onState,
         onSuccess = onState,
         onError = onState,
-        loading = { ImageGlyph(tag = "image_loading") },
+        loading = { state ->
+            if (state.painter != null) {
+                SubcomposeAsyncImageContent(Modifier.testTag("image_from_memory"))
+            } else {
+                ImageGlyph(tag = "image_loading")
+            }
+        },
         error = { ImageGlyph(tag = "image_fallback") },
     )
 }

@@ -1,0 +1,5 @@
+• Les écoutes d'autres applis de musique peuvent compter, envoyées à vos services de scrobbling par le serveur (désactivé tant que vous ne l'activez pas).
+• Activer les services de scrobbling et « Conserver les écoutes » depuis le téléphone ; les notifications du serveur sur l'accueil.
+• Hors ligne, chaque écran montre ce qu'il a lu en dernier.
+• La synchro peut demander avant de retélécharger les titres supprimés, et pour les titres disparus du serveur.
+• Android 17 : accès au réseau local.

@@ -11,6 +11,7 @@
 
 package org.missing_foss.trobar
 
+import android.os.Build
 import android.os.ParcelFileDescriptor
 import androidx.activity.ComponentActivity
 import androidx.compose.material3.MaterialTheme
@@ -31,11 +32,11 @@ import androidx.compose.ui.test.doubleClick
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasImeAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isHeading
 import androidx.compose.ui.test.isToggleable
-import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.performTextClearance
@@ -44,13 +45,17 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.height
 import androidx.compose.ui.unit.width
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import java.util.concurrent.CountDownLatch
@@ -59,7 +64,9 @@ import okhttp3.mockwebserver.MockWebServer
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -68,7 +75,7 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class LibraryScreenTest {
     @get:Rule
-    val compose = createAndroidComposeRule<ComponentActivity>()
+    val compose = androidComposeRule<ComponentActivity>()
 
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
     private lateinit var server: MockWebServer
@@ -83,7 +90,7 @@ class LibraryScreenTest {
             Prefs.clearHeaderDevice(context)
             Prefs.setAppApi(context, APP_API_ALBUM_TRACKS)
         }
-        java.io.File(context.filesDir, "library_artists.json").delete()
+        OfflineAnswers.clear(context)
         api = FakeAppApi()
         api.artist("Nebula Drift", Triple("Slow Collapse", 2021, 9), Triple("Drift", 2018, 7), Triple("Echoes", null, 5))
         api.artist("Aphelion", Triple("Parallax", 2022, 9), Triple("Event Horizon", 2019, 11))
@@ -104,7 +111,7 @@ class LibraryScreenTest {
     private fun setScreen(
         fontScale: Float? = null, wide: Boolean = false, widthDp: Int? = null, target: LibraryTarget? = null,
     ) {
-        val pairing = Prefs.Pairing(serverUrl = server.url("/").toString(), token = "test-token")
+        val pairing = Prefs.Pairing(serverUrl = server.url("/").toString(), token = TOKEN)
         val shared = testAppState(context, pairing)
         this.shared = shared
         target?.let(shared::openInLibrary)
@@ -187,8 +194,8 @@ class LibraryScreenTest {
         byAlbumArtist()
         setScreen()
         compose.waitForText("Various Artists")
-        compose.onNodeWithText("1 album · appears on 1").assertExists()
-        compose.onNodeWithText("appears on 2").assertExists()
+        compose.onNodeWithText("1 album · appears on 1 album").assertExists()
+        compose.onNodeWithText("appears on 2 albums").assertExists()
     }
 
     @Test
@@ -284,13 +291,6 @@ class LibraryScreenTest {
     }
 
     @Test
-    fun theSavedListKeepsTheAppearsOnCount() {
-        val cache = LibraryCache(context, serverUrl)
-        cache.write(listOf(LibraryArtist("Mara", 0, 0, emptyList(), appearsOnCount = 2)), 1L)
-        assertEquals(2, cache.read()!!.artists.single().appearsOnCount)
-    }
-
-    @Test
     fun anAlbumFromAlsoAppearsOnShowsWholeWithTheirTracksMarked() {
         openAppearsOn()
         compose.onNodeWithText("Various Artists").assertExists()
@@ -336,10 +336,14 @@ class LibraryScreenTest {
 
     private val serverUrl get() = server.url("/").toString()
 
-    /** What a first run read while online, from [from]. */
-    private fun saveTheList(from: String = serverUrl) {
-        LibraryCache(context, from).write(
-            listOf(LibraryArtist("Saved Artist", 3, 1, listOf("Saved Album"))),
+    private fun http(from: String = serverUrl, token: String = TOKEN) = AppApiHttp(context, from, token)
+
+    /** What a first run read while online, from [from] with [token]. */
+    private fun saveTheList(from: String = serverUrl, token: String = TOKEN) {
+        val http = http(from, token)
+        http.keep(
+            http.url("library", "artists"),
+            """[{"artist": "Saved Artist", "track_count": 3, "album_count": 1, "albums": ["Saved Album"]}]""",
             System.currentTimeMillis() - 2 * 60 * 60 * 1000,
         )
     }
@@ -351,7 +355,7 @@ class LibraryScreenTest {
         setScreen()
         compose.waitForText("Saved Artist")
         compose.onNodeWithTag("library_offline").assertIsDisplayed()
-        compose.waitForText("Offline · last updated 2 hours ago")
+        compose.waitForText("Offline · last read from the server 2 hours ago")
         api.dropArtists = false
         compose.onNodeWithText("Retry").performClick()
         compose.waitForText("Aphelion")
@@ -363,7 +367,7 @@ class LibraryScreenTest {
         setScreen()
         compose.waitForText("Aphelion")
         compose.waitUntil(timeoutMillis = UI_WAIT_MS) {
-            LibraryCache(context, serverUrl).read()?.artists?.any { it.artist == "Aphelion" && it.albums != null } == true
+            http().let { it.kept(it.url("library", "artists")) }?.body?.contains("Aphelion") == true
         }
     }
 
@@ -378,6 +382,17 @@ class LibraryScreenTest {
     }
 
     @Test
+    fun aServerThatDoesNotAnswerSaysSoNeverWhere() {
+        api.dropArtists = true
+        setScreen()
+        compose.waitForText("Couldn't reach the server.")
+        // OkHttp's own text names the host and the port: never on screen.
+        for (raw in listOf("127.0.0.1", "localhost", "end of stream", "http://")) {
+            compose.onAllNodesWithText(raw, substring = true).assertCountEquals(0)
+        }
+    }
+
+    @Test
     fun anotherServersListIsNotShownAsThisOnes() {
         saveTheList(from = "https://another.example/")
         api.dropArtists = true
@@ -386,6 +401,53 @@ class LibraryScreenTest {
             compose.onAllNodes(hasTestTag("artist_search")).fetchSemanticsNodes().isNotEmpty()
         }
         compose.onAllNodesWithText("Saved Artist").assertCountEquals(0)
+    }
+
+    @Test
+    fun anotherPairingOnTheSameServerDoesNotSeeTheList() {
+        saveTheList(token = "another-device")
+        api.dropArtists = true
+        setScreen()
+        compose.waitUntil(timeoutMillis = UI_WAIT_MS) {
+            compose.onAllNodes(hasTestTag("artist_search")).fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onAllNodesWithText("Saved Artist").assertCountEquals(0)
+    }
+
+    @Test
+    fun offlineAnArtistOpenedBeforeShowsItsAlbums() {
+        setScreen()
+        openAphelion()
+        compose.waitUntil(timeoutMillis = UI_WAIT_MS) {
+            http().let { it.kept(it.url("library", "albums", query = mapOf("artist" to "Aphelion"))) } != null
+        }
+        compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+        compose.waitForText("Cinder & Ash")
+        compose.onAllNodesWithTag("library_offline").assertCountEquals(0)
+        api.dropEverything = true
+        compose.onNodeWithText("Aphelion").performClick()
+        compose.waitForText("Parallax")
+        compose.onAllNodesWithText("Couldn't reach the server.", substring = true).assertCountEquals(0)
+        // The list read online, the albums from the copy: the line gives the albums' age.
+        compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+        compose.waitUntil(timeoutMillis = UI_WAIT_MS) { compose.onAllNodesWithTag("library_offline").fetchSemanticsNodes().isNotEmpty() }
+    }
+
+    @Test
+    fun offlineEveryReadComesFromThePhoneAndTheListSaysSo() {
+        // A first run online: each of the Library's reads, once.
+        AppApiClient(context, serverUrl, TOKEN).run {
+            libraryArtists()
+            profileView()
+            whoAmI()
+            devices()
+            basket()
+        }
+        api.dropEverything = true
+        setScreen()
+        compose.waitForText("Aphelion")
+        compose.onNodeWithTag("library_offline").assertIsDisplayed()
+        compose.onAllNodesWithText("Couldn't reach the server.", substring = true).assertCountEquals(0)
     }
 
     @Test
@@ -410,7 +472,7 @@ class LibraryScreenTest {
     fun unpairingRemovesTheSavedList() {
         saveTheList()
         runBlocking { SyncWorker.unpair(context) }
-        assertEquals(null, LibraryCache(context, serverUrl).read())
+        assertEquals(null, http().let { it.kept(it.url("library", "artists")) })
     }
 
     @Test
@@ -421,6 +483,38 @@ class LibraryScreenTest {
         compose.onNodeWithTag("artist_search").performTextInput("zzz")
         compose.onNodeWithContentDescription("Clear the search").performClick()
         compose.waitForText("Aphelion")
+    }
+
+    @Test
+    fun theSearchIsTheMaterialSearchBarWhoseSearchKeyKeepsTheFilter() {
+        setScreen()
+        compose.waitForText("3 artists")
+        val field = compose.onNodeWithTag("artist_search")
+        // The Material search bar's field offers the keyboard's Search key; a plain text field does not.
+        field.assert(hasImeAction(ImeAction.Search))
+        field.performTextInput("bul")
+        compose.waitForText("1 artist")
+        field.performImeAction()
+        // The filter stays in place: no separate search view opens and nothing is cleared.
+        compose.onNodeWithText("1 artist").assertIsDisplayed()
+        compose.onNodeWithText("Nebula Drift").assertIsDisplayed()
+        compose.onAllNodesWithText("Aphelion").assertCountEquals(0)
+    }
+
+    @Test
+    fun tappingTheSearchBarRaisesTheKeyboard() {
+        // performTextInput types through semantics and can't tell whether a real tap would
+        // raise the keyboard. The window reports the keyboard from Android 11 (API 30).
+        assumeTrue("the window reports the keyboard from API 30", Build.VERSION.SDK_INT >= Build.VERSION_CODES.R)
+        setScreen()
+        compose.waitForText("3 artists")
+        fun keyboardShown() = compose.runOnUiThread {
+            ViewCompat.getRootWindowInsets(compose.activity.window.decorView)?.isVisible(WindowInsetsCompat.Type.ime()) == true
+        }
+        // The control: nothing has raised it yet.
+        assertFalse("keyboard already up before the tap", keyboardShown())
+        compose.onNodeWithTag("artist_search").performClick()
+        compose.waitUntil(timeoutMillis = 10_000) { keyboardShown() }
     }
 
     @Test
@@ -957,7 +1051,9 @@ class LibraryScreenTest {
         setScreen()
         compose.waitForText("Aphelion")
         compose.onNodeWithText("Aphelion").performClick()
-        compose.waitForText("Value <html>", substring = true) // org.json's own message for the garbage, shown in the snackbar
+        // The fixed text, never org.json's own message ("Value <html> …").
+        compose.waitForText("The server's answer couldn't be read. Try again later.")
+        compose.onAllNodesWithText("Value <html>", substring = true).assertCountEquals(0)
     }
 
     @Test
@@ -1023,6 +1119,7 @@ class LibraryScreenTest {
     }
 
     private companion object {
+        const val TOKEN = "test-token"
         const val LANDSCAPE_TABLET_DP = 1280 // a Pixel Tablet's width in landscape
         val PHONE_COVER_DP = 120f..180f
         const val STRIP = "similar_artists"

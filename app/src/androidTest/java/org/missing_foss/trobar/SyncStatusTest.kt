@@ -9,14 +9,23 @@
 
 package org.missing_foss.trobar
 
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.Modifier
+import androidx.compose.material3.Text
+import androidx.compose.ui.test.assertTextEquals
+import kotlinx.coroutines.runBlocking
 import androidx.compose.foundation.layout.Column
+import android.content.res.Configuration
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
-import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
@@ -27,6 +36,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.work.WorkInfo
 import androidx.work.workDataOf
+import java.util.Locale
 import java.util.UUID
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -37,13 +47,39 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class SyncStatusTest {
     @get:Rule
-    val compose = createComposeRule()
+    val compose = composeRule()
+
+    @Test
+    fun aRunCheckingThePhonesFilesSaysSoNotSyncInProgress() {
+        val running = WorkInfo(UUID.randomUUID(), WorkInfo.State.RUNNING, emptySet(), workDataOf(),
+            workDataOf(SyncWorker.KEY_DONE to 0, SyncWorker.KEY_TOTAL to 0, SyncWorker.KEY_CHECKING to true))
+        val status = syncStatusOf(running, null, null, null)
+        assertEquals(true, status.checking)
+        compose.setContent { MaterialTheme { SyncIndicator(status, ConnState.OK) {} } }
+        compose.onNodeWithText("Checking the files on this phone…").assertExists()
+        compose.onAllNodesWithText("Sync in progress", substring = true).assertCountEquals(0)
+    }
+
+    @Test
+    fun inSettingsWithTheServerUnreachableACheckSaysSoOnTheCard() {
+        settingsTabWithIndicator(SyncStatus(SyncPhase.RUNNING, checking = true), ConnState.UNREACHABLE)
+        compose.onAllNodesWithText("Checking the files on this phone…", useUnmergedTree = true).assertCountEquals(1)
+        compose.onAllNodesWithText("Sync in progress", substring = true, useUnmergedTree = true).assertCountEquals(0)
+    }
 
     private fun work(state: WorkInfo.State, progress: Pair<Int, Int>? = null, error: String? = null) = WorkInfo(
         UUID.randomUUID(), state, emptySet(),
         workDataOf(SyncWorker.KEY_DOWNLOADED to 3, SyncWorker.KEY_DELETED to 1, SyncWorker.KEY_FAILED to 0, SyncWorker.KEY_ERROR to error),
         progress?.let { (d, t) -> workDataOf(SyncWorker.KEY_DONE to d, SyncWorker.KEY_TOTAL to t) } ?: workDataOf(),
     )
+
+    @Test
+    fun aSyncNowThatStoppedToAskIsIdleWithNoResult() {
+        val asked = WorkInfo(UUID.randomUUID(), WorkInfo.State.SUCCEEDED, emptySet(), workDataOf(SyncWorker.KEY_WAITS_FOR_ANSWER to 7))
+        val s = syncStatusOf(asked, null, null, null)
+        assertEquals(SyncPhase.IDLE, s.phase)
+        assertEquals(null, s.result)
+    }
 
     @Test
     fun theScheduledWorkBetweenRunsIsNotASync() {
@@ -132,6 +168,110 @@ class SyncStatusTest {
         compose.onNodeWithText("The last sync failed", substring = true).assertExists()
         compose.onNodeWithTag(syncMarkTag(MarkState.ERROR), useUnmergedTree = true).assertExists()
         compose.onAllNodesWithTag(syncMarkTag(MarkState.SUCCESS), useUnmergedTree = true).assertCountEquals(0)
+    }
+
+    @Test
+    fun aSyncStoppedForTheLocalNetworkPermissionSaysSoInASentence() {
+        val pairing = Prefs.Pairing(serverUrl = "http://127.0.0.1:9", token = "test-token")
+        val status = syncStatusOf(work(WorkInfo.State.FAILED, error = SyncWorker.ERROR_LOCAL_NETWORK), null, null, null)
+        compose.setContent { MaterialTheme { SyncStatusCard(pairing, status) } }
+        compose.waitForText("Sync paused: Trobar needs local network access. Details in Settings.")
+        compose.onAllNodesWithText(SyncWorker.ERROR_LOCAL_NETWORK, substring = true).assertCountEquals(0)
+    }
+
+    @Test
+    fun aWaitingSyncLeavesSyncNowOpenOnTheCard() {
+        // Sync now enqueues the waiting sync again under the current setting.
+        val pairing = Prefs.Pairing(serverUrl = "http://127.0.0.1:9", token = "test-token")
+        compose.setContent {
+            MaterialTheme { SyncStatusCard(pairing, SyncStatus(SyncPhase.WAITING, waitingReason = R.string.sync_blocked_needs_unmetered)) }
+        }
+        compose.onNodeWithTag("sync_now").assertIsEnabled()
+    }
+
+    @Test
+    fun anOtherSyncErrorIsStillShownAfterFailed() {
+        val pairing = Prefs.Pairing(serverUrl = "http://127.0.0.1:9", token = "test-token")
+        compose.setContent { MaterialTheme { SyncStatusCard(pairing, SyncStatus(SyncPhase.FAILED, error = "boom")) } }
+        compose.waitForText("Failed: boom")
+    }
+
+    /** Tracks deleted from the phone wait for the question (Sync now's
+     * screen, or the notification): neither card shows a notice for them. */
+    @Test
+    fun tracksWaitingForAnAnswerHaveNoNoticeOnEitherCard() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val pairing = Prefs.Pairing(serverUrl = "http://127.0.0.1:9", token = "test-token")
+        val missing = """[{"track_id":7,"relative_path":"Aphelion/Parallax/01 One.flac"}]"""
+        runBlocking { Prefs.setPendingMissingTracks(context, missing) }
+        var full by mutableStateOf(false)
+        try {
+            compose.setContent { MaterialTheme { SyncStatusCard(pairing, SyncStatus(SyncPhase.IDLE), full = full) } }
+            for (layout in listOf(false, true)) {
+                full = layout
+                compose.waitUntil(5_000) { compose.onAllNodesWithTag("sync_now").fetchSemanticsNodes().isNotEmpty() }
+                compose.waitForIdle()
+                compose.onAllNodesWithText("Show which").assertCountEquals(0)
+                compose.onAllNodesWithText("Aphelion", substring = true).assertCountEquals(0)
+            }
+        } finally {
+            runBlocking { Prefs.setPendingMissingTracks(context, null) }
+        }
+    }
+
+    /** A sync started from Settings asks there about the tracks no longer on
+     * the server, in the full layout too: its basket isn't on this screen.
+     * Old copies stay the basket's to ask about in that layout. */
+    @Test
+    fun tracksNoLongerOnTheServerAskOnEitherCard() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val pairing = Prefs.Pairing(serverUrl = "http://127.0.0.1:9", token = "test-token")
+        val gone = """[{"track_id":7,"relative_path":"Aphelion/Parallax/01 One.flac","copy":true}]"""
+        var full by mutableStateOf(true)
+        var phase by mutableStateOf(SyncPhase.IDLE)
+        try {
+            compose.setContent { MaterialTheme { SyncStatusCard(pairing, SyncStatus(phase), full = full) } }
+            compose.waitForIdle()
+            compose.onAllNodesWithTag("gone_notice").assertCountEquals(0)
+            // As the end of a sync stores it, with the screen open.
+            runBlocking { Prefs.setPendingGoneTracks(context, gone) }
+            for (layout in listOf(true, false)) {
+                full = layout
+                compose.waitUntil(5_000) { compose.onAllNodesWithTag("gone_notice").fetchSemanticsNodes().isNotEmpty() }
+                compose.onNodeWithTag("gone_notice").assertTextEquals("1 track is no longer on the server")
+                compose.onNodeWithTag("gone_keep").assertIsEnabled()
+                compose.onNodeWithTag("gone_delete").assertIsEnabled()
+            }
+            full = true
+            phase = SyncPhase.RUNNING
+            compose.waitForIdle()
+            compose.onNodeWithTag("gone_keep").assertIsNotEnabled()
+        } finally {
+            runBlocking { Prefs.setPendingGoneTracks(context, null) }
+        }
+    }
+
+    @Test
+    fun inFrenchTheResultHasTheSpaceBeforeItsColon() {
+        val result = WorkSyncResult(0, 0, 0, null)
+        compose.setContent {
+            val base = LocalContext.current
+            val config = Configuration(base.resources.configuration).apply { setLocale(Locale.FRENCH) }
+            CompositionLocalProvider(LocalContext provides base.createConfigurationContext(config), LocalConfiguration provides config) {
+                MaterialTheme { Text(finishedSummary(result), Modifier.testTag("summary")) }
+            }
+        }
+        compose.onNodeWithTag("summary").assertTextEquals("Synchronisation terminée : 0 téléchargé, 0 supprimé")
+    }
+
+    @Test
+    fun theResultSaysHowManyAreStillMissing() {
+        var result by mutableStateOf(WorkSyncResult(0, 0, 0, null, stillMissing = 11))
+        compose.setContent { MaterialTheme { Text(finishedSummary(result), Modifier.testTag("summary")) } }
+        compose.onNodeWithTag("summary").assertTextEquals(
+            "Sync finished: 0 downloaded, 0 deleted. 11 tracks are still missing: they could not be downloaded again")
+        result = WorkSyncResult(3, 1, 0, null)
+        compose.onNodeWithTag("summary").assertTextEquals("Sync finished: 3 downloaded, 1 deleted")
     }
 
     @Test
@@ -254,6 +394,36 @@ class SyncStatusTest {
             SyncStatus(SyncPhase.WAITING, waitingReason = R.string.sync_blocked_needs_unmetered), ConnState.UNREACHABLE,
         )
         compose.onAllNodesWithText("unmetered connection", substring = true, useUnmergedTree = true).assertCountEquals(1)
+    }
+
+    /** The shell's line above the bottom bar on [route], the probe at [conn]. */
+    private fun shellLine(route: String, conn: ConnState, status: SyncStatus = SyncStatus(SyncPhase.IDLE)) {
+        val probe = ServerProbe().apply { state = conn }
+        compose.setContent { MaterialTheme { ShellStatusLine(route, probe, status, onOpenSettings = {}) } }
+    }
+
+    @Test
+    fun awayFromSettingsTheLineSaysTheServerCannotBeReached() {
+        shellLine(Routes.HOME, ConnState.UNREACHABLE)
+        compose.onAllNodesWithText("The server cannot be reached", substring = true, useUnmergedTree = true).assertCountEquals(1)
+    }
+
+    @Test
+    fun onSettingsTheProblemCardAloneSaysIt() {
+        shellLine(Routes.SETTINGS, ConnState.UNREACHABLE)
+        compose.onAllNodesWithTag("sync_indicator").assertCountEquals(0)
+    }
+
+    @Test
+    fun onSettingsARefusalIsLeftToItsCardToo() {
+        shellLine(Routes.SETTINGS, ConnState.UNAUTHORIZED)
+        compose.onAllNodesWithTag("sync_indicator").assertCountEquals(0)
+    }
+
+    @Test
+    fun onSettingsWithTheServerAnsweringTheLineStillShowsARun() {
+        shellLine(Routes.SETTINGS, ConnState.OK, SyncStatus(SyncPhase.RUNNING, done = 9, total = 142))
+        compose.onAllNodesWithText("9 / 142", substring = true, useUnmergedTree = true).assertCountEquals(1)
     }
 
     private companion object {

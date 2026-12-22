@@ -4,6 +4,10 @@ SPDX-FileCopyrightText: 2026 missing-foss
 SPDX-License-Identifier: GPL-3.0-or-later
 -->
 
+<!--
+French terminology: « vous », never « tu ». A track is « titre » everywhere,
+never « morceau » or « piste ».
+-->
 <resources>
     <string name="app_name">Trobar</string>
 
@@ -35,11 +39,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
     <string name="enroll_code_expiry_note">Le code est à usage unique et expire 10 minutes après son affichage.</string>
     <string name="enroll_button">Inscrire</string>
     <string name="enroll_back">Retour</string>
-    <string name="enroll_failed_generic">Échec de l\'inscription</string>
     <string name="clear_error_button">Effacer</string>
 
     <string name="folder_picker_title">Dossier de synchronisation</string>
-    <string name="folder_picker_subtitle">C\'est là que vos morceaux seront téléchargés.</string>
+    <string name="folder_picker_subtitle">C\'est là que vos titres seront téléchargés.</string>
     <string name="folder_picker_recovery_hint">Cette musique se trouve déjà sur un autre appareil ? Copiez-la dans le dossier choisi ici avant la première synchronisation — Trobar la reconnaîtra et évitera de la retélécharger.</string>
     <string name="choose_folder_button">Choisir un dossier</string>
 
@@ -56,9 +59,14 @@ SPDX-License-Identifier: GPL-3.0-or-later
         <item quantity="one">%1$d échec</item>
         <item quantity="other">%1$d échecs</item>
     </plurals>
+    <plurals name="sync_still_missing">
+        <item quantity="one">%1$d titre manque toujours : il n\'a pas pu être retéléchargé</item>
+        <item quantity="other">%1$d titres manquent toujours : ils n\'ont pas pu être retéléchargés</item>
+    </plurals>
 
     <string name="settings_title">Réglages</string>
     <string name="sync_in_progress">Synchronisation en cours…</string>
+    <string name="sync_checking_files">Vérification des fichiers du téléphone…</string>
     <string name="sync_now_button">Synchroniser maintenant</string>
     <string name="sync_indicator_waiting">La synchronisation attend de démarrer.</string>
     <string name="sync_indicator_failed">La dernière synchronisation a échoué. Détails dans les réglages.</string>
@@ -74,9 +82,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
     <string name="sync_plan">%1$s, %2$s Go à télécharger, %3$s Go libres</string>
     <string name="sync_plan_no_free">%1$s, %2$s Go à télécharger</string>
     <plurals name="sync_plan_tracks">
-        <item quantity="one">%1$d piste</item>
-        <item quantity="many">%1$d pistes</item>
-        <item quantity="other">%1$d pistes</item>
+        <item quantity="one">%1$d titre</item>
+        <item quantity="many">%1$d titres</item>
+        <item quantity="other">%1$d titres</item>
     </plurals>
     <plurals name="sync_failures_more">
         <item quantity="one">et %1$d autre</item>
@@ -92,22 +100,21 @@ SPDX-License-Identifier: GPL-3.0-or-later
     <string name="server_owned_hint_two">Modifiez le nom et le format sur le serveur, dans Appareils.</string>
     <string name="artist_images_description">Si la synchronisation écrit artist.jpg dans le dossier de chaque artiste, et à quelle taille. Enregistré sur le serveur.</string>
     <string name="artist_images_needs_newer_server">Ce serveur ne peut pas encore le recevoir du téléphone. Modifiez-le sur le serveur, dans Appareils.</string>
-    <string name="last_sync">Dernière synchro : %1$s</string>
+    <string name="last_sync">Dernière synchro vers ce téléphone : %1$s</string>
     <string name="never">jamais</string>
     <string name="last_error">Dernière erreur : %1$s</string>
 
     <string name="save_button">Enregistrer</string>
     <string name="cancel_button">Annuler</string>
     <string name="limit_saved">Limite enregistrée</string>
-    <string name="save_failed_generic">Échec de l\'enregistrement</string>
     <string name="conn_unreachable_title">Serveur injoignable</string>
-    <string name="conn_unreachable_body">Votre serveur est indisponible pour le moment. Votre musique téléchargée reste sur l\'appareil.</string>
     <string name="conn_unauthorized_title">Appareil non reconnu</string>
     <string name="conn_unauthorized_body">Le serveur ne reconnaît plus cet appareil — il a peut-être été réinitialisé. Réinscrivez-vous pour vous reconnecter ; votre musique téléchargée reste sur l\'appareil.</string>
     <string name="conn_retry">Réessayer</string>
     <string name="conn_re_enroll">Se réinscrire</string>
     <string name="conn_change_server">Changer l\'adresse du serveur</string>
     <string name="conn_re_pair">Réassocier</string>
+    <string name="conn_more">Autres options de connexion</string>
     <string name="credentials_unreadable_title">Vos identifiants enregistrés n\'ont pas pu être lus</string>
     <string name="credentials_unreadable_body">Cela peut arriver après un redémarrage de l\'appareil. Votre bibliothèque et vos paramètres sont conservés — il vous suffit de vous réassocier.</string>
     <string name="credentials_unreadable_button">Se réassocier</string>
@@ -144,18 +151,55 @@ SPDX-License-Identifier: GPL-3.0-or-later
     <string name="hide_from_gallery_label">Masquer de la galerie</string>
     <string name="hide_from_gallery_description">Masque aussi la musique aux lecteurs qui utilisent MediaStore. Utile avec des lecteurs comme Poweramp</string>
     <string name="keep_device_content_label">Conserver le contenu de l\'appareil</string>
-    <string name="keep_device_content_description">Le serveur ne supprimera pas les morceaux de cet appareil — il survit à une réinitialisation du serveur. Il peut toujours ajouter le nouveau contenu que vous sélectionnez.</string>
+    <string name="keep_device_content_description">Le serveur ne supprimera pas les titres de cet appareil — il survit à une réinitialisation du serveur. Il peut toujours ajouter le nouveau contenu que vous sélectionnez.</string>
     <string name="missing_files_label">Fichiers supprimés localement</string>
     <string name="missing_files_description">Que faire quand un fichier synchronisé est introuvable sur cet appareil</string>
     <string name="missing_files_ask">Me demander</string>
     <string name="missing_files_resync">Resynchroniser</string>
     <string name="missing_files_exclude">Laisser supprimé</string>
-    <plurals name="missing_tracks_notice">
-        <item quantity="one">%1$d morceau est introuvable localement</item>
-        <item quantity="other">%1$d morceaux sont introuvables localement</item>
+    <string name="sync_finished_summary">Synchronisation terminée : %1$s</string>
+    <string name="missing_tracks_show_which">Voir lesquels</string>
+    <string name="missing_ask_title">Supprimés de ce téléphone</string>
+    <plurals name="missing_ask_intro">
+        <item quantity="one">%1$d titre que ce téléphone synchronise n\'est plus dans le dossier de synchro. Que doit faire Trobar ?</item>
+        <item quantity="other">%1$d titres que ce téléphone synchronise ne sont plus dans le dossier de synchro. Que doit faire Trobar ?</item>
     </plurals>
-    <string name="missing_tracks_resync_button">Retélécharger</string>
-    <string name="missing_tracks_exclude_button">Marquer comme supprimé</string>
+    <string name="missing_ask_again">Retélécharger</string>
+    <string name="missing_ask_remove">Retirer de la synchro</string>
+    <string name="missing_ask_all">Tous les albums</string>
+    <plurals name="missing_ask_album_line">
+        <item quantity="one">%1$s · %2$d titre</item>
+        <item quantity="other">%1$s · %2$d titres</item>
+    </plurals>
+    <plurals name="missing_ask_tracks">
+        <item quantity="one">%1$d titre</item>
+        <item quantity="other">%1$d titres</item>
+    </plurals>
+    <string name="missing_ask_remove_note">Retirés de la synchro de ce téléphone seulement. Trobar ne les y retéléchargera plus.</string>
+    <string name="missing_ask_sync">Synchroniser</string>
+    <string name="missing_ask_not_now">Plus tard</string>
+    <string name="missing_ask_not_now_note">Plus tard synchronise tout le reste et laisse ces fichiers tels quels. Trobar redemandera la prochaine fois.</string>
+    <string name="missing_ask_apply">Appliquer et synchroniser</string>
+    <string name="missing_ask_waiting">Ces fichiers attendent votre réponse : rien n\'est retéléchargé ni retiré d\'ici là.</string>
+    <plurals name="missing_notification_title">
+        <item quantity="one">%1$d titre supprimé de ce téléphone</item>
+        <item quantity="other">%1$d titres supprimés de ce téléphone</item>
+    </plurals>
+    <string name="missing_notification_text">Les retélécharger, ou les retirer de la synchro de ce téléphone ? Touchez pour choisir album par album.</string>
+    <string name="missing_tracks_hide_which">Masquer la liste</string>
+    <plurals name="missing_again_done">
+        <item quantity="one">%1$d titre retéléchargé</item>
+        <item quantity="other">%1$d titres retéléchargés</item>
+    </plurals>
+    <string name="missing_again_none">Aucun titre retéléchargé</string>
+    <plurals name="missing_again_left">
+        <item quantity="one">%1$d titre n\'a pas pu être retéléchargé</item>
+        <item quantity="other">%1$d titres n\'ont pas pu être retéléchargés</item>
+    </plurals>
+    <plurals name="missing_removed_done">
+        <item quantity="one">%1$d titre retiré de la synchro de ce téléphone</item>
+        <item quantity="other">%1$d titres retirés de la synchro de ce téléphone</item>
+    </plurals>
 
     <string name="section_sync_conditions">QUAND SYNCHRONISER</string>
     <string name="auto_sync_via_label">Synchronisation automatique</string>
@@ -192,9 +236,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
     <string name="api_error_file">file/%1$d — erreur HTTP %2$d</string>
 
     <string name="sync_folder_not_found">Dossier de synchro introuvable — choisissez-le à nouveau.</string>
-    <string name="cannot_reach_server">Impossible de contacter le serveur : %1$s</string>
     <string name="file_creation_failed">création du fichier impossible</string>
     <string name="file_rename_failed">impossible de mettre le fichier téléchargé à sa place</string>
+    <string name="file_write_failed">écriture impossible dans le dossier de musique</string>
+    <string name="file_delete_failed">suppression impossible dans le dossier de musique</string>
     <string name="empty_response">réponse vide</string>
     <string name="write_stream_unavailable">flux d\'écriture indisponible</string>
     <string name="download_failed">échec du téléchargement</string>
@@ -216,11 +261,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
     <string name="update_checking">Vérification…</string>
     <string name="update_available">Mise à jour disponible : %1$s — voir les versions publiées.</string>
     <string name="update_up_to_date">Vous utilisez la dernière version (%1$s).</string>
-    <string name="update_check_failed">Impossible de joindre GitHub (%1$s) — réessayez plus tard.</string>
+    <string name="update_check_failed">Impossible de joindre GitHub. Réessayez plus tard.</string>
     <string name="support_button">Soutenir sur Ko-fi</string>
     <string name="support_note">Le soutien paie les appareils de test, l\'infrastructure et Claude. Surtout, il offre un bon café et entretient la motivation pour les prochains projets.</string>
-    <string name="thanks_card_thank">Mer</string>
-    <string name="thanks_card_you">ci</string>
+    <string name="thanks_card_thank"></string>
+    <string name="thanks_card_you">Merci</string>
     <string name="thanks_card_synced">Trobar a synchronisé %1$d fois pour vous.</string>
     <string name="thanks_card_coffee">S\'il vous est utile, un café aide.</string>
     <string name="thanks_card_dismiss">Ignorer</string>
@@ -258,13 +303,14 @@ SPDX-License-Identifier: GPL-3.0-or-later
     <string name="playlists_refresh">Rafraîchir les playlists</string>
     <string name="playlists_syncing">Synchronisation…</string>
     <string name="playlists_empty">Aucune playlist pour l\'instant. Rafraîchissez pour les lire depuis vos services de musique.</string>
-    <string name="playlists_pick_one">Choisissez une playlist pour voir ses morceaux.</string>
+    <string name="playlists_unread">Les playlists n\'ont pas pu être lues sur le serveur, et ce téléphone n\'en a pas encore de copie.</string>
+    <string name="playlists_pick_one">Choisissez une playlist pour voir ses titres.</string>
     <string name="playlists_shared_by">partagée par %1$s</string>
     <string name="playlists_public_link">Ajoutée par lien public</string>
-    <string name="playlists_availability">%1$d/%2$d pistes disponibles localement (%3$d%%)</string>
+    <string name="playlists_availability">%1$d/%2$d titres disponibles localement (%3$d%%)</string>
     <string name="playlists_unresolved">%1$d non associé(s) localement</string>
     <string name="playlists_unknown_source">Source inconnue</string>
-    <string name="playlists_inferred_origin">Ses morceaux correspondent étroitement à une playlist %1$s — probablement importée dans Roon depuis celle-ci.</string>
+    <string name="playlists_inferred_origin">Ses titres correspondent étroitement à une playlist %1$s — probablement importée dans Roon depuis celle-ci.</string>
     <string name="playlists_synced">Synchronisée %1$s</string>
     <string name="playlists_never_synced">Pas encore synchronisée</string>
     <string name="playlists_entry_unmatched">Absent de la bibliothèque</string>
@@ -286,16 +332,15 @@ SPDX-License-Identifier: GPL-3.0-or-later
     <string name="subs_remove_confirm">Supprimer « %1$s » et la playlist qu\'elle a créée ?</string>
     <string name="subs_empty">Aucun abonnement pour l\'instant.</string>
     <string name="share_target_label">Ajouter aux playlists Trobar</string>
-    <string name="sharing_shared">Partagée</string>
-    <string name="sharing_private">Privée</string>
+    <string name="sharing_label">Partagée avec les autres membres</string>
     <string name="sharing_shared_hint">Visible par tout le foyer.</string>
     <string name="sharing_private_hint">Visible uniquement par vous (et l\'administrateur).</string>
     <string name="sharing_make_private">Rendre privée</string>
-    <string name="sharing_unshare_confirm">Rendre « %1$s » privée ? Toute autre personne qui l\'avait choisie, hors administrateur, la perd : elle quitte ses sélections, et ses morceaux sont retirés de ses appareils à sa prochaine synchronisation.</string>
+    <string name="sharing_unshare_confirm">Rendre « %1$s » privée ? Toute autre personne qui l\'avait choisie, hors administrateur, la perd : elle quitte ses sélections, et ses titres sont retirés de ses appareils à sa prochaine synchronisation.</string>
     <string name="review_open">Examiner</string>
     <string name="review_close">Fermer</string>
     <string name="review_title">Non associés à votre bibliothèque</string>
-    <string name="review_help">Ces morceaux de la playlist ne correspondent à rien dans votre bibliothèque — écoutés en streaming mais jamais téléchargés, une orthographe différente, ou réellement absents. Excluez-en un pour le reconnaître comme attendu : il cesse d\'être signalé ici (cela ne change rien à ce qui est synchronisé sur un appareil).</string>
+    <string name="review_help">Ces titres de la playlist ne correspondent à rien dans votre bibliothèque — écoutés en streaming mais jamais téléchargés, une orthographe différente, ou réellement absents. Excluez-en un pour le reconnaître comme attendu : il cesse d\'être signalé ici (cela ne change rien à ce qui est synchronisé sur un appareil).</string>
     <string name="review_error">Échec du chargement ou de l\'enregistrement — réessayez.</string>
     <string name="review_empty">Rien à examiner.</string>
     <string name="review_album_inferred">%1$s (d\'après MusicBrainz)</string>
@@ -303,8 +348,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
     <string name="review_excluded">Exclu</string>
     <string name="review_exclude_all">Tout exclure</string>
     <plurals name="review_exclude_all_confirm">
-        <item quantity="one">Exclure %1$d morceau de l\'examen ? Il cesse d\'être signalé ici ; ce qui est synchronisé sur un appareil ne change pas.</item>
-        <item quantity="other">Exclure les %1$d morceaux de l\'examen ? Ils cessent d\'être signalés ici ; ce qui est synchronisé sur un appareil ne change pas.</item>
+        <item quantity="one">Exclure %1$d titre de l\'examen ? Il cesse d\'être signalé ici ; ce qui est synchronisé sur un appareil ne change pas.</item>
+        <item quantity="other">Exclure les %1$d titres de l\'examen ? Ils cessent d\'être signalés ici ; ce qui est synchronisé sur un appareil ne change pas.</item>
     </plurals>
     <string name="lidarr_request_to">Demander les albums manquants…</string>
     <string name="lidarr_requesting">Demande des albums manquants active</string>
@@ -312,7 +357,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     <string name="lidarr_on_hint">Les albums manquants sont demandés à Lidarr à mesure que de nouveaux manques apparaissent.</string>
     <string name="lidarr_not_configured">Les demandes Lidarr ne sont pas encore configurées — demandez à un administrateur de configurer une connexion Lidarr dans Administration.</string>
     <string name="lidarr_nothing_missing">Rien ne manque dans cette playlist, il n\'y a donc rien à demander.</string>
-    <string name="lidarr_no_album_data">La source de cette playlist ne fournit pas d\'informations d\'album pour les pistes non résolues, donc rien ne peut être demandé ici.</string>
+    <string name="lidarr_no_album_data">La source de cette playlist ne fournit pas d\'informations d\'album pour les titres non résolus, donc rien ne peut être demandé ici.</string>
     <string name="lidarr_last_run">%1$d albums demandés, dernière exécution %2$s</string>
     <string name="lidarr_error_partial">Un album a été ajouté à Lidarr mais n\'a pas pu être mis sur la liste des souhaits :</string>
     <string name="lidarr_error_failed">Échec de la demande d\'un album à Lidarr :</string>
@@ -322,7 +367,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
     <string name="placeholder_empty">Rien ici pour l\'instant.</string>
     <string name="app_api_too_old_title">Mettez le serveur à jour pour utiliser ceci</string>
     <string name="app_api_too_old_body">Cet écran a besoin de l\'App API du serveur (niveau %1$d), que ce serveur ne propose pas encore. La synchronisation continue de fonctionner comme avant.</string>
+    <string name="device_name_unknown">Inconnu tant que le serveur ne répond pas</string>
     <string name="app_api_unreachable">Impossible de joindre le serveur. Détails dans les réglages.</string>
+    <string name="request_unreachable">Impossible de joindre le serveur.</string>
+    <string name="home_load_unreadable">La réponse du serveur n\'a pas pu être lue. Réessayez plus tard.</string>
     <string name="basket_empty">Rien de préparé. Appuyez deux fois sur un album dans la Bibliothèque ou sur l\'Accueil pour l\'ajouter à l\'appareil choisi en haut.</string>
     <plurals name="basket_title_count">
         <item quantity="one">Panier · %1$d élément</item>
@@ -333,8 +381,90 @@ SPDX-License-Identifier: GPL-3.0-or-later
         <item quantity="other">%1$d éléments</item>
     </plurals>
     <string name="basket_this_phone">ce téléphone</string>
+    <string name="basket_for">Pour</string>
+    <string name="basket_change_target">Changer d\'appareil</string>
+    <string name="basket_up_to_date">À jour</string>
+    <string name="basket_up_to_date_this_phone">Ce téléphone a tout ce qui est sélectionné pour lui.</string>
+    <string name="basket_up_to_date_other">%1$s a tout ce qui est sélectionné pour lui.</string>
+    <plurals name="basket_to_download">
+        <item quantity="one">%1$d titre à télécharger</item>
+        <item quantity="other">%1$d titres à télécharger</item>
+    </plurals>
+    <string name="basket_to_download_explain">Envoyés à ce téléphone, pas encore téléchargés.</string>
+    <plurals name="basket_waiting">
+        <item quantity="one">%1$d titre en attente</item>
+        <item quantity="other">%1$d titres en attente</item>
+    </plurals>
+    <string name="basket_waiting_explain">Ils se téléchargent à la prochaine synchro de %1$s. « Synchroniser maintenant » ne concerne que ce téléphone.</string>
+    <plurals name="gone_tracks_notice">
+        <item quantity="one">%1$d titre n\'est plus sur le serveur</item>
+        <item quantity="other">%1$d titres ne sont plus sur le serveur</item>
+    </plurals>
+    <string name="gone_tracks_explain">Leurs fichiers ont quitté la bibliothèque du serveur. Vos copies restent sur ce téléphone, et se lisent toujours, jusqu\'à votre choix.</string>
+    <string name="gone_tracks_explain_no_copy">Trobar a voulu les télécharger, mais leurs fichiers ont quitté le serveur. Ce téléphone n\'en a aucune copie.</string>
+    <string name="gone_tracks_keep">Garder sur cet appareil</string>
+    <string name="gone_tracks_delete">Supprimer de cet appareil</string>
+    <string name="gone_tracks_forget">Les oublier</string>
+    <plurals name="gone_tracks_delete_title">
+        <item quantity="one">Supprimer %1$d titre de ce téléphone ?</item>
+        <item quantity="other">Supprimer %1$d titres de ce téléphone ?</item>
+    </plurals>
+    <string name="gone_tracks_delete_body">Ils ne sont plus sur le serveur : Trobar ne pourra pas les retélécharger.</string>
+    <string name="gone_tracks_delete_confirm">Supprimer</string>
+    <plurals name="gone_tracks_kept">
+        <item quantity="one">Gardé sur ce téléphone : %1$d titre. Trobar ne le synchronise plus et ne le supprimera jamais.</item>
+        <item quantity="other">Gardés sur ce téléphone : %1$d titres. Trobar ne les synchronise plus et ne les supprimera jamais.</item>
+    </plurals>
+    <plurals name="replaced_files_notice">
+        <item quantity="one">%1$d ancienne copie reste d\'un changement de format</item>
+        <item quantity="many">%1$d anciennes copies restent d\'un changement de format</item>
+        <item quantity="other">%1$d anciennes copies restent d\'un changement de format</item>
+    </plurals>
+    <string name="replaced_files_explain">Trobar a renvoyé ces titres dans le nouveau format de ce téléphone. Les anciens fichiers sont toujours là, occupent %1$s, et Trobar ne les gère plus. Rien n\'est supprimé avant votre choix.</string>
+    <string name="replaced_files_delete">Supprimer les anciens fichiers</string>
+    <string name="replaced_files_keep">Garder les anciens fichiers</string>
+    <plurals name="replaced_files_delete_title">
+        <item quantity="one">Supprimer %1$d ancien fichier ?</item>
+        <item quantity="many">Supprimer %1$d anciens fichiers ?</item>
+        <item quantity="other">Supprimer %1$d anciens fichiers ?</item>
+    </plurals>
+    <string name="replaced_files_delete_body">Chaque titre reste sur ce téléphone dans son nouveau format.</string>
+    <plurals name="replaced_files_kept">
+        <item quantity="one">Gardé : %1$d ancien fichier. Trobar ne le supprimera jamais.</item>
+        <item quantity="many">Gardés : %1$d anciens fichiers. Trobar ne les supprimera jamais.</item>
+        <item quantity="other">Gardés : %1$d anciens fichiers. Trobar ne les supprimera jamais.</item>
+    </plurals>
+    <plurals name="other_files_note">
+        <item quantity="one">Ce dossier n\'est pas qu\'à Trobar : il contient aussi %1$d fichier de musique (%2$s) que Trobar n\'y a pas mis.</item>
+        <item quantity="many">Ce dossier n\'est pas qu\'à Trobar : il contient aussi %1$d fichiers de musique (%2$s) que Trobar n\'y a pas mis.</item>
+        <item quantity="other">Ce dossier n\'est pas qu\'à Trobar : il contient aussi %1$d fichiers de musique (%2$s) que Trobar n\'y a pas mis.</item>
+    </plurals>
+    <string name="other_files_offer_label">Proposer de les supprimer</string>
+    <string name="other_files_offer_description">Après une synchro, le panier liste la musique que Trobar n\'a pas mise ici, pour que vous la supprimiez ou la gardiez. Désactivé par défaut : Trobar ne touche jamais à ces fichiers.</string>
+    <plurals name="other_files_notice">
+        <item quantity="one">%1$d fichier de musique ici que Trobar n\'a pas mis</item>
+        <item quantity="many">%1$d fichiers de musique ici que Trobar n\'a pas mis</item>
+        <item quantity="other">%1$d fichiers de musique ici que Trobar n\'a pas mis</item>
+    </plurals>
+    <string name="other_files_explain">Ils occupent %1$s. Ils sont à vous : Trobar n\'en supprime aucun sans votre choix. Gardez-les, et Trobar ne les listera plus jamais.</string>
+    <string name="other_files_delete">Supprimer ces fichiers</string>
+    <string name="other_files_keep">Les garder</string>
+    <plurals name="other_files_delete_title">
+        <item quantity="one">Supprimer %1$d fichier ?</item>
+        <item quantity="many">Supprimer %1$d fichiers ?</item>
+        <item quantity="other">Supprimer %1$d fichiers ?</item>
+    </plurals>
+    <string name="other_files_delete_body">Trobar ne les a pas mis ici et n\'en a aucune copie : une fois supprimés de ce téléphone, ils sont perdus.</string>
+    <plurals name="other_files_kept">
+        <item quantity="one">Gardé : %1$d fichier. Trobar ne le listera plus jamais.</item>
+        <item quantity="many">Gardés : %1$d fichiers. Trobar ne les listera plus jamais.</item>
+        <item quantity="other">Gardés : %1$d fichiers. Trobar ne les listera plus jamais.</item>
+    </plurals>
+    <string name="basket_last_seen">Vu %1$s</string>
+    <string name="basket_never_seen">Jamais vu</string>
     <string name="basket_send">Envoyer</string>
     <string name="basket_send_device">Envoyer vers %1$s</string>
+    <string name="basket_sending">Envoi en cours…</string>
     <string name="basket_sync_started">La synchronisation a démarré.</string>
     <string name="basket_show_sync">Afficher</string>
     <string name="basket_clear">Vider</string>
@@ -347,7 +477,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     <string name="basket_type_album">album</string>
     <string name="basket_type_artist">artiste · tous les albums</string>
     <string name="basket_type_playlist">playlist</string>
-    <string name="basket_type_track">morceau</string>
+    <string name="basket_type_track">titre</string>
     <string name="basket_footer">Envoyer vers un appareil envoie toute sa section. Le panier est le même que celui du navigateur.</string>
     <plurals name="basket_sent">
         <item quantity="one">%1$d sélection envoyée vers %2$s.</item>
@@ -370,12 +500,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
         <item quantity="other">%1$d albums</item>
     </plurals>
     <plurals name="library_tracks_count">
-        <item quantity="one">%1$d morceau</item>
-        <item quantity="other">%1$d morceaux</item>
+        <item quantity="one">%1$d titre</item>
+        <item quantity="other">%1$d titres</item>
     </plurals>
     <string name="library_sort_name">Nom</string>
     <string name="library_sort_albums">Albums</string>
-    <string name="library_offline">Hors ligne · mis à jour %1$s</string>
+    <string name="library_offline">Hors ligne · dernière lecture sur le serveur %1$s</string>
     <string name="library_retry">Réessayer</string>
     <string name="library_search_clear">Effacer la recherche</string>
     <string name="widget_months_fewer">Un mois de moins</string>
@@ -386,7 +516,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     <string name="playlist_delete">Supprimer</string>
     <string name="playlist_delete_title">Supprimer « %1$s » ?</string>
     <string name="playlist_delete_text">Elle est retirée de tous les appareils où elle est sélectionnée, et ses miroirs éventuels sont supprimés aussi.</string>
-    <string name="playlist_empty">Rien dans cette playlist pour l\'instant. Dans la bibliothèque, ouvrez un album et touchez une piste pour l\'ajouter.</string>
+    <string name="playlist_empty">Rien dans cette playlist pour l\'instant. Dans la bibliothèque, ouvrez un album et touchez un titre pour l\'ajouter.</string>
     <string name="playlist_track_removed">« %1$s » retiré</string>
     <string name="playlist_remove_track">Retirer %1$s de la playlist</string>
     <string name="playlist_move_up">Monter %1$s</string>
@@ -394,19 +524,27 @@ SPDX-License-Identifier: GPL-3.0-or-later
     <string name="playlist_changed_elsewhere">Cette playlist a changé ailleurs, rien n\'a donc été enregistré. La voici telle qu\'elle est.</string>
     <string name="album_add_to_playlist">Ajouter à une playlist…</string>
     <string name="library_also_appears_on">Figure aussi sur</string>
-    <string name="library_appears_on_hint">Albums d\'autres artistes où figure %1$s. En sélectionner un ne synchronise que les morceaux de %1$s.</string>
-    <string name="library_appears_on_count">figure sur %1$d</string>
-    <string name="album_only_theirs">Ajouter au panier n\'ajoute que les pistes de %1$s : %2$d sur %3$d.</string>
+    <string name="library_appears_on_hint">Albums d\'autres artistes où figure %1$s. En sélectionner un ne synchronise que les titres de %1$s.</string>
+    <plurals name="library_appears_on_count">
+        <item quantity="one">figure sur %1$d album</item>
+        <item quantity="other">figure sur %1$d albums</item>
+    </plurals>
+    <string name="album_only_theirs">Ajouter au panier n\'ajoute que les titres de %1$s : %2$d sur %3$d.</string>
     <string name="selection_artist_on_album">%1$s sur %2$s</string>
     <plurals name="selection_tracks_of">
-        <item quantity="one">%1$d piste sur %2$d</item>
-        <item quantity="many">%1$d pistes sur %2$d</item>
-        <item quantity="other">%1$d pistes sur %2$d</item>
+        <item quantity="one">%1$d titre sur %2$d</item>
+        <item quantity="many">%1$d titres sur %2$d</item>
+        <item quantity="other">%1$d titres sur %2$d</item>
     </plurals>
     <plurals name="selection_whole_album">
-        <item quantity="one">album entier, %1$d piste</item>
-        <item quantity="many">album entier, %1$d pistes</item>
-        <item quantity="other">album entier, %1$d pistes</item>
+        <item quantity="one">album entier, %1$d titre</item>
+        <item quantity="many">album entier, %1$d titres</item>
+        <item quantity="other">album entier, %1$d titres</item>
+    </plurals>
+    <plurals name="selection_removed_here">
+        <item quantity="one">%1$d piste retirée de la synchro</item>
+        <item quantity="many">%1$d pistes retirées de la synchro</item>
+        <item quantity="other">%1$d pistes retirées de la synchro</item>
     </plurals>
     <string name="library_pick_an_artist">Choisissez un artiste pour voir ses albums.</string>
     <string name="library_sync_entire_artist">Synchroniser tout l\'artiste</string>
@@ -414,7 +552,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     <string name="album_add_to_basket">Ajouter au panier</string>
     <string name="album_in_basket">Dans le panier</string>
     <string name="album_disc">Disque %1$d</string>
-    <string name="album_update_server">Mettez à jour le serveur pour voir les pistes de cet album.</string>
+    <string name="album_update_server">Mettez à jour le serveur pour voir les titres de cet album.</string>
     <string name="album_add_track_to">Ajouter « %1$s » à</string>
     <string name="album_new_playlist">Nouvelle playlist…</string>
     <string name="album_track_added">Ajouté à « %1$s »</string>
@@ -422,15 +560,15 @@ SPDX-License-Identifier: GPL-3.0-or-later
     <string name="selections_artists">Artistes</string>
     <string name="selections_albums">Albums</string>
     <string name="selections_playlists">Playlists</string>
-    <string name="selections_tracks">Pistes</string>
+    <string name="selections_tracks">Titres</string>
     <string name="selections_autofit">Remplissage auto</string>
     <string name="selections_autofit_note">Réglé dans le navigateur : on ne peut pas le retirer ici.</string>
     <string name="selections_empty">Rien n\'est sélectionné pour cet appareil. Touchez deux fois un album dans la bibliothèque ou sur l\'accueil pour l\'ajouter.</string>
     <string name="selections_remove">Retirer</string>
     <string name="selections_remove_title">Retirer « %1$s » de %2$s ?</string>
     <plurals name="selections_remove_body">
-        <item quantity="one">La prochaine synchronisation supprime %1$d piste de cet appareil. Les pistes qu\'une autre sélection utilise restent.</item>
-        <item quantity="other">La prochaine synchronisation supprime %1$d pistes de cet appareil. Les pistes qu\'une autre sélection utilise restent.</item>
+        <item quantity="one">La prochaine synchronisation supprime %1$d titre de cet appareil. Les titres qu\'une autre sélection utilise restent.</item>
+        <item quantity="other">La prochaine synchronisation supprime %1$d titres de cet appareil. Les titres qu\'une autre sélection utilise restent.</item>
     </plurals>
     <string name="widget_playlists">Playlists</string>
     <string name="widget_playlists_nothing">Rien à synchroniser vers %1$s depuis vos playlists.</string>
@@ -462,6 +600,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     <string name="widget_unavailable">Pas encore disponible dans l\'application. Il garde sa place dans votre ordre.</string>
     <string name="widget_failed">Chargement impossible.</string>
     <string name="dashboard_empty">Votre tableau de bord est vide — tous les widgets sont désactivés.</string>
+    <string name="home_unread">L\'accueil n\'a pas pu être lu sur le serveur, et ce téléphone n\'en a pas encore de copie.</string>
     <string name="dashboard_choose_widgets">Choisir les widgets</string>
     <string name="widget_prefs_title">Widgets de l\'accueil</string>
     <string name="widget_prefs_section_widgets">WIDGETS</string>
@@ -495,15 +634,15 @@ SPDX-License-Identifier: GPL-3.0-or-later
     </plurals>
     <string name="widget_by_format">PAR FORMAT</string>
     <string name="widget_by_decade">PAR DÉCENNIE</string>
-    <string name="widget_tracks_pct">morceaux %</string>
+    <string name="widget_tracks_pct">titres %</string>
     <string name="widget_bytes_pct">stockage %</string>
     <string name="widget_no_devices">Pas encore d\'appareil.</string>
     <string name="widget_device_owner">de %1$s</string>
     <string name="widget_device_seen">vu %1$s</string>
     <string name="widget_device_seen_never">jamais vu</string>
     <plurals name="widget_device_pending">
-        <item quantity="one">%1$d morceau en attente</item>
-        <item quantity="other">%1$d morceaux en attente</item>
+        <item quantity="one">%1$d titre en attente</item>
+        <item quantity="other">%1$d titres en attente</item>
     </plurals>
     <string name="widget_device_up_to_date">à jour</string>
     <string name="widget_device_storage">%1$s Go sur %2$s Go</string>
@@ -531,5 +670,116 @@ SPDX-License-Identifier: GPL-3.0-or-later
     <string name="playlists_sort_availability">Disponibilité</string>
     <string name="playlists_sort_most_tracks">Plus de titres</string>
     <string name="playlists_sort_newest">Plus récentes dans Trobar</string>
-    <string name="playlists_sort_name">Nom (A–Z)</string>
+    <string name="playlists_sort_name">Nom</string>
+    <string name="playlists_sort_ascending">Croissant</string>
+    <string name="playlists_sort_descending">Décroissant</string>
+    <string name="playlists_sort_state_ascending">Trier : %1$s, croissant</string>
+    <string name="playlists_sort_state_descending">Trier : %1$s, décroissant</string>
+    <!-- Android 17 local-network permission -->
+    <string name="local_network_title">Accès au réseau local</string>
+    <string name="local_network_why">Votre serveur est sur ce réseau. Android vous demande d\'autoriser Trobar à le joindre. Rien d\'autre n\'utilise cet accès. Android l\'appelle Appareils à proximité.</string>
+    <string name="local_network_continue">Continuer</string>
+    <string name="local_network_refused_title">Trobar ne peut pas joindre votre serveur</string>
+    <string name="local_network_refused_body">Sans accès au réseau local, Trobar ne peut pas joindre un serveur de ce réseau : l\'inscription ne peut pas aboutir. Un serveur joint par Internet n\'en a pas besoin.</string>
+    <string name="local_network_refused_how">Autorisez-le plus tard dans les réglages Android : Applications → Trobar → Autorisations → Appareils à proximité.</string>
+    <string name="local_network_open_settings">Ouvrir les réglages</string>
+    <string name="local_network_try_again">Réessayer</string>
+    <string name="conn_indicator_local_network">Synchronisation en pause : Trobar a besoin de l\'accès au réseau local. Détails dans les réglages.</string>
+    <string name="local_network_paused_title">Synchronisation en pause</string>
+    <string name="local_network_paused_body">Depuis la mise à jour, Android demande votre autorisation avant que Trobar puisse joindre un serveur de votre réseau domestique.</string>
+    <string name="local_network_allow">Autoriser</string>
+    <string name="notification_channel_attention">La synchronisation a besoin de vous</string>
+    <string name="notification_channel_results">Résultats de la synchro</string>
+    <string name="local_network_notification_text">Touchez pour autoriser l\'accès au réseau local.</string>
+    <string name="local_network_allowed">Autorisé</string>
+    <string name="local_network_not_allowed">Non autorisé</string>
+    <string name="local_network_row_description">Nécessaire pour joindre un serveur de votre réseau domestique. Inutile pour un serveur sur Internet.</string>
+    <!-- The server's notifications (#737) -->
+    <string name="server_notif_section">Notifications</string>
+    <string name="server_notif_settings_title">Notifications du serveur</string>
+    <string name="server_notif_tile_off">Désactivées</string>
+    <string name="server_notif_tile_in_app">Dans l\'appli</string>
+    <string name="server_notif_tile_on">Dans l\'appli et comme notifications Android</string>
+    <string name="server_notif_switch_in_app">Afficher les notifications du serveur</string>
+    <string name="server_notif_switch_in_app_desc">Ce qu\'il y a à faire sur le serveur, en haut de l\'Accueil</string>
+    <string name="server_notif_switch_android">Aussi comme notifications Android</string>
+    <string name="server_notif_switch_android_desc">Une fois pour chaque nouvelle, vérifié à la synchro</string>
+    <string name="server_notif_settings_explain">La même liste que la cloche de la page web du serveur. En masquer une ici la masque là-bas aussi.</string>
+    <string name="server_notif_card_title">Notifications (%1$d)</string>
+    <string name="server_notif_group_mine">Pour vous</string>
+    <string name="server_notif_group_server">Pour tout le monde sur ce serveur</string>
+    <string name="server_notif_opens_browser">Ouvre la page du serveur qui règle le problème, dans votre navigateur.</string>
+    <string name="server_notif_dismiss">Masquer</string>
+    <string name="server_notif_android_off">Les notifications Android sont désactivées pour Trobar. Touchez pour les autoriser dans les réglages d\'Android.</string>
+    <string name="notification_channel_server">Notifications du serveur</string>
+
+    <!-- Scrobbling other apps' music -->
+    <string name="section_scrobble">Autres applis</string>
+    <string name="scrobble_tile_label">Scrobbler les autres applis</string>
+    <string name="scrobble_tile_off">Désactivé</string>
+    <string name="scrobble_title">Scrobbler les autres applis</string>
+    <string name="scrobble_optin_headline">Envoyer à vos services ce que jouent les autres applis</string>
+    <string name="scrobble_optin_body">Trobar envoie à vos services ce que jouent les applis musicales que vous activez, via votre propre serveur Trobar. Chaque appli démarre désactivée.</string>
+    <string name="scrobble_optin_reads_label">Ce que Trobar lit</string>
+    <string name="scrobble_optin_reads">Pour les seules applis que vous activez : le titre, l\'artiste, l\'album, la durée, le genre et le type (musique, podcast…) de ce qui joue, et si c\'est en lecture ou en pause.</string>
+    <string name="scrobble_optin_never_label">Ce qu\'il ne fait jamais</string>
+    <string name="scrobble_optin_never_1">Lire le texte de vos notifications, ni ce que joue une appli laissée désactivée : d\'elle, seuls son nom et le moment où elle joue, pour pouvoir l\'activer.</string>
+    <string name="scrobble_optin_never_2">Envoyer quoi que ce soit ailleurs qu\'à votre propre serveur Trobar.</string>
+    <string name="scrobble_optin_never_3">Piloter la lecture, ni garder ce qui a été joué une fois envoyé : pour chaque appli, seulement quand elle a joué pour la dernière fois et combien de ses écoutes ont compté.</string>
+    <string name="scrobble_optin_android_warning">Vous pouvez retirer l\'accès à tout moment dans les paramètres d\'Android.</string>
+    <string name="scrobble_optin_android_claims">Android va prévenir que Trobar pourrait lire toutes vos notifications, messages compris, et y répondre. Trobar ne lit aucune notification et ne répond à rien : « l\'accès aux notifications » est le seul moyen qu\'offre Android pour voir ce que jouent les autres applis.</string>
+    <string name="scrobble_optin_android_settings">L\'avertissement d\'Android dit aussi que Trobar pourrait gérer et activer les modes, et modifier les paramètres associés. Android l\'indique pour toute appli qui a l\'accès aux notifications ; Trobar ne s\'en sert pas.</string>
+    <string name="scrobble_optin_allow">Autoriser l\'accès aux notifications</string>
+    <string name="scrobble_optin_no_service">Rien ne serait envoyé pour l\'instant : aucun service n\'est activé sous « Envoyer aussi mes écoutes à » sur votre profil, sur le serveur Trobar. Choisissez-en un d\'abord.</string>
+    <string name="scrobble_optin_keep_off">Rien ne serait envoyé : « Conserver les écoutes de mes appareils » est désactivé sur votre profil, sur le serveur Trobar. Activez-le d\'abord.</string>
+    <string name="scrobble_optin_details">Ce que Trobar lit, et ce qu\'il ne fait jamais</string>
+    <string name="scrobble_locked_title">Installé depuis un fichier ? Android peut griser l\'interrupteur</string>
+    <string name="scrobble_locked_steps">S\'il est grisé :\n1. Touchez une fois l\'interrupteur Trobar grisé, puis fermez le message d\'Android « L\'appli s\'est vu refuser l\'accès ».\n2. Ouvrez Infos sur l\'appli, puis le menu à trois points → Autoriser les paramètres restreints. Si Android le demande, confirmez avec votre code ou votre empreinte.\n3. Revenez ici et autorisez à nouveau l\'accès.</string>
+    <string name="scrobble_locked_app_info">Ouvrir Infos sur l\'appli</string>
+    <string name="scrobble_section_apps">Applis vues en lecture</string>
+    <string name="scrobble_apps_explain">Seules les applis activées sont scrobblées. Une appli apparaît ici dès qu\'elle a joué quelque chose.</string>
+    <string name="scrobble_app_seen">Dernière lecture %1$s · rien de compté pour l\'instant</string>
+    <plurals name="scrobble_app_counted">
+        <item quantity="one">Dernière lecture %2$s · %1$d écoute comptée</item>
+        <item quantity="many">Dernière lecture %2$s · %1$d écoutes comptées</item>
+        <item quantity="other">Dernière lecture %2$s · %1$d écoutes comptées</item>
+    </plurals>
+    <string name="scrobble_double_warning">%1$s est aussi installé et peut scrobbler les mêmes applis. Ne laissez une appli activée que dans l\'un des deux, sinon ses écoutes comptent deux fois.</string>
+    <string name="scrobble_section_services">Envoyé à</string>
+    <string name="scrobble_service_on">Activé</string>
+    <string name="scrobble_service_off">Désactivé : ces écoutes n\'y vont pas</string>
+    <string name="scrobble_services_change">Choisir les services</string>
+    <string name="scrobble_services_change_where">Sur votre profil, sur le serveur Trobar</string>
+    <string name="scrobble_apps_none">Aucune appli n\'a encore rien joué. Lancez un titre dans une appli musicale : elle apparaît ici, désactivée.</string>
+    <string name="scrobble_keep_off">Votre compte ne garde pas les écoutes de ses appareils : le serveur n\'en enregistre aucune. Activez-le sur votre profil, sur le serveur Trobar.</string>
+    <string name="scrobble_keep_off_tap">Votre compte ne garde pas les écoutes de ses appareils : le serveur n\'en enregistre aucune. Touchez pour les conserver.</string>
+    <string name="scrobble_services_none">Aucun service n\'est encore relié à votre compte.</string>
+    <string name="scrobble_services_connect">Relier un service</string>
+    <string name="scrobble_services_connect_more">Relier un autre service</string>
+    <string name="scrobble_section_account">Votre compte</string>
+    <string name="scrobble_keep">Conserver les écoutes</string>
+    <string name="scrobble_keep_scope">Pour tout le compte : tous vos appareils</string>
+    <string name="scrobble_keep_stop_title">Ne plus conserver les écoutes ?</string>
+    <string name="scrobble_keep_stop_text">Le serveur n\'enregistrera plus aucune écoute des appareils de ce compte, et n\'en enverra donc plus à vos services. Les écoutes déjà enregistrées restent.</string>
+    <string name="scrobble_keep_stop_button">Ne plus conserver</string>
+    <string name="scrobble_services_unknown">Ce serveur n\'indique pas où vont les écoutes. Voyez votre profil sur le serveur Trobar.</string>
+    <string name="scrobble_service_failing">Activé, mais le dernier envoi a échoué</string>
+    <string name="scrobble_access">Accès aux notifications</string>
+    <string name="scrobble_access_given">Autorisé · à changer dans les réglages Android</string>
+    <plurals name="scrobble_tile_on">
+        <item quantity="one">%1$d appli activée</item>
+        <item quantity="many">%1$d applis activées</item>
+        <item quantity="other">%1$d applis activées</item>
+    </plurals>
+    <string name="scrobble_section_rules">Quand une écoute compte</string>
+    <string name="scrobble_percent_label">Part du titre écoutée</string>
+    <string name="scrobble_percent_value">%1$d\u202f%%</string>
+    <string name="scrobble_percent_rule">Une écoute compte une fois %1$d\u202f%% du titre joués. Un titre de moins de 30 secondes ne compte jamais. Si l\'appli ne donne pas la durée : après 4 minutes.</string>
+    <string name="scrobble_music_only">Musique seulement</string>
+    <string name="scrobble_music_only_description">Ignorer podcasts et livres audio, selon ce que l\'appli en lecture dit de chaque élément</string>
+    <plurals name="scrobble_waiting">
+        <item quantity="one">%1$d écoute en attente d\'envoi : elle part dans quelques minutes, au plus tard à la prochaine synchronisation.</item>
+        <item quantity="many">%1$d écoutes en attente d\'envoi : elles partent dans quelques minutes, au plus tard à la prochaine synchronisation.</item>
+        <item quantity="other">%1$d écoutes en attente d\'envoi : elles partent dans quelques minutes, au plus tard à la prochaine synchronisation.</item>
+    </plurals>
 </resources>

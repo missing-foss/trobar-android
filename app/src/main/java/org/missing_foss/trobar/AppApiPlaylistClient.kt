@@ -154,7 +154,7 @@ class AppApiPlaylistClient(context: Context, serverUrl: String, token: String) {
     }
 
     fun syncStatus(): PlaylistSyncStatus {
-        val o = JSONObject(http.get(http.url("playlists", "sync", "status"), "playlists/sync/status"))
+        val o = JSONObject(http.get(http.url("playlists", "sync", "status"), "playlists/sync/status", live = true))
         return PlaylistSyncStatus(o.getBoolean("running"), o.optJSONObject("last_result"))
     }
 

@@ -4,7 +4,8 @@
 // the pair the same width -- where they broke side by side (320 dp, French,
 // 2x) and at the default size in English. The note under them saying what
 // support pays for. And the documentation link's label, on one line where the
-// longer one broke.
+// longer one broke. And which text each document dialog shows: the License
+// as flowing paragraphs, the third-party notices without their Markdown.
 
 package org.missing_foss.trobar
 
@@ -19,11 +20,12 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
-import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
@@ -40,7 +42,7 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class AboutScreenTest {
     @get:Rule
-    val compose = createComposeRule()
+    val compose = composeRule()
 
     private fun setScreen(
         widthDp: Int? = null, fontScale: Float? = null, french: Boolean = false,
@@ -129,6 +131,28 @@ class AboutScreenTest {
         compose.onNodeWithText(label, useUnmergedTree = true).fetchSemanticsNode()
             .config[SemanticsActions.GetTextLayoutResult].action!!.invoke(layouts)
         assertEquals("lines of \"$label\"", 1, layouts.single().lineCount)
+    }
+
+    private fun openDocument(button: String) {
+        setScreen()
+        compose.onNodeWithText(button).performScrollTo().performClick()
+    }
+
+    @Test
+    fun theLicenseDialogShowsEachParagraphAsOneFlowingLine() {
+        openDocument("License")
+        // In the file this sentence breaks after "for"; the dialog joins it.
+        compose.onNode(hasText("copyleft license for software and other kinds of works.", substring = true))
+            .assertExists()
+    }
+
+    @Test
+    fun theThirdPartyDialogShowsTheNoticesAsTextWithoutTheirMarkdown() {
+        openDocument("Third-party")
+        // The file reads "- **Fredoka** — Copyright …"; the dialog drops the markers.
+        compose.onNode(hasText("Fredoka — Copyright 2016 The Fredoka Project Authors", substring = true))
+            .assertExists()
+        compose.onNode(hasText("**", substring = true)).assertDoesNotExist()
     }
 
     private companion object {

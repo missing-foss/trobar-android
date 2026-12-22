@@ -18,7 +18,6 @@ import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
-import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -39,7 +38,7 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class SubscriptionsScreenTest {
     @get:Rule
-    val compose = createComposeRule()
+    val compose = composeRule()
 
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
     private lateinit var server: MockWebServer
@@ -47,6 +46,7 @@ class SubscriptionsScreenTest {
 
     @Before
     fun startServer() {
+        OfflineAnswers.clear(context)
         api = FakePlaylistApi()
         server = MockWebServer()
         server.dispatcher = api
@@ -66,6 +66,25 @@ class SubscriptionsScreenTest {
     }
 
     private fun field() = compose.onNodeWithTag("subscription_url")
+
+    @Test
+    fun offlineTheSubscriptionsShowWhatWasLastReadAndSayHowOld() {
+        api.subscriptions += FakePlaylistApi.Subscription(1, "https://music.youtube.com/playlist?list=A", "Matched", 4, 3)
+        // An earlier visit, while the server answered.
+        AppApiPlaylistClient(context, server.url("/").toString(), "test-token").subscriptions()
+        api.dropEverything = true
+        setScreen()
+        compose.waitUntil(timeoutMillis = UI_WAIT_MS) {
+            compose.onAllNodes(hasTestTag("subscriptions_offline")).fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithText("Matched").assertExists()
+        api.dropEverything = false
+        compose.onNodeWithText("Retry").performClick()
+        compose.waitUntil(timeoutMillis = UI_WAIT_MS) {
+            compose.onAllNodes(hasTestTag("subscriptions_offline")).fetchSemanticsNodes().isEmpty()
+        }
+        compose.onNodeWithText("Matched").assertExists()
+    }
 
     @Test
     fun eachSubscriptionSaysHowItsLastFetchWentInTheBrowsersWords() {

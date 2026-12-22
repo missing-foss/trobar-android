@@ -31,6 +31,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.filled.ShoppingBasket
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.CircularProgressIndicator
@@ -39,10 +40,11 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SearchBarDefaults
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -57,6 +59,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -81,6 +84,8 @@ fun LibraryScreen(
     pairing: Prefs.Pairing,
     onOpenBasket: () -> Unit,
     shared: AppState,
+    /** Back to Home, as a tab change: the end of [LibraryUiState.returnHome]. */
+    onReturnHome: () -> Unit = {},
     vm: LibraryViewModel = viewModel(factory = LibraryViewModel.factory(LocalContext.current, pairing, shared)),
 ) {
     val state by vm.state.collectAsState()
@@ -125,6 +130,11 @@ fun LibraryScreen(
     BackHandler(enabled = compact && artistOpen && !albumOpen) { vm.selectArtist(null) }
     // An open album is a page over its artist on every width.
     BackHandler(enabled = albumOpen) { vm.closeAlbum() }
+    // An album Home opened: back returns to Home in one step. Popping the
+    // tab's entry discards its state, so the Library is back at its list
+    // after, not on that artist.
+    val backHome = onReturnHome
+    BackHandler(enabled = albumOpen && state.returnHome, onBack = backHome)
     TabDrillDownOpen(Routes.LIBRARY, compact && artistOpen)
 
     Box(Modifier.fillMaxSize()) {
@@ -132,7 +142,7 @@ fun LibraryScreen(
             topBar = {
                 LibraryTopBar(
                     drillDown = albumOpen || compact && artistOpen,
-                    onBack = { if (albumOpen) vm.closeAlbum() else vm.selectArtist(null) },
+                    onBack = { if (albumOpen && state.returnHome) backHome() else if (albumOpen) vm.closeAlbum() else vm.selectArtist(null) },
                     basketCount = state.basket.size,
                     onOpenBasket = onOpenBasket,
                     shared = sharedState,
@@ -176,6 +186,7 @@ private fun LibraryTopBar(
     flight: BasketFlight,
 ) {
     TopAppBar(
+        colors = trobarTopAppBarColors(),
         modifier = Modifier.testTag("library_top_bar"),
         // The wordmark is the tab's title. An artist opened on a phone is a
         // drill-down: back, and the icons, with the name on the page below,
@@ -207,25 +218,42 @@ private fun LibraryTopBar(
     )
 }
 
+// The Material search bar's field: typing filters the list in place, as the plain
+// field did; there is no full-screen search view. It sits in a surface of the bar's
+// shape and colour rather than in SearchBar(state, ...), which blocks the soft
+// keyboard: that bar only opens an expanded search.
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ArtistList(state: LibraryUiState, vm: LibraryViewModel, cover: Covers) {
     // Filtered and sorted once for what changes it, not on every recomposition.
     val artists = remember(state.artists, state.query, state.sort) { state.visibleArtists }
     Column(Modifier.fillMaxSize()) {
-        OutlinedTextField(
-            value = state.query,
-            onValueChange = vm::setQuery,
-            singleLine = true,
-            placeholder = { Text(stringResource(R.string.library_search_hint)) },
-            trailingIcon = {
-                if (state.query.isNotEmpty()) {
-                    IconButton(onClick = { vm.setQuery("") }) {
-                        Icon(Icons.Filled.Close, contentDescription = stringResource(R.string.library_search_clear))
+        val keyboard = LocalSoftwareKeyboardController.current
+        Surface(
+            shape = SearchBarDefaults.inputFieldShape,
+            color = SearchBarDefaults.colors().containerColor,
+            tonalElevation = SearchBarDefaults.TonalElevation,
+            shadowElevation = SearchBarDefaults.ShadowElevation,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+        ) {
+            SearchBarDefaults.InputField(
+                query = state.query,
+                onQueryChange = vm::setQuery,
+                onSearch = { keyboard?.hide() },
+                expanded = false,
+                onExpandedChange = {},
+                placeholder = { Text(stringResource(R.string.library_search_hint)) },
+                leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+                trailingIcon = {
+                    if (state.query.isNotEmpty()) {
+                        IconButton(onClick = { vm.setQuery("") }) {
+                            Icon(Icons.Filled.Close, contentDescription = stringResource(R.string.library_search_clear))
+                        }
                     }
-                }
-            },
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).testTag("artist_search"),
-        )
+                },
+                modifier = Modifier.fillMaxWidth().testTag("artist_search"),
+            )
+        }
         Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(
                 pluralStringResource(R.plurals.library_artists_count, artists.size, artists.size),
@@ -236,7 +264,7 @@ private fun ArtistList(state: LibraryUiState, vm: LibraryViewModel, cover: Cover
                 Text(stringResource(if (state.sort == ArtistSort.NAME) R.string.library_sort_name else R.string.library_sort_albums))
             }
         }
-        state.offlineSince?.let { readAt -> OfflineLine(readAt, vm::load) }
+        state.offlineSince?.let { readAt -> OfflineLine(readAt, vm::load, "library_offline") }
         LazyColumn(Modifier.fillMaxSize().alpha(if (state.offlineSince != null) OFFLINE_ALPHA else 1f)) {
             items(artists, key = { it.artist }) { artist ->
                 Row(
@@ -264,7 +292,7 @@ private fun ArtistList(state: LibraryUiState, vm: LibraryViewModel, cover: Cover
                     }
                     Text(
                         artistCounts(artist), style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.outline, maxLines = 1,
+                        color = MaterialTheme.colorScheme.outline, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
@@ -277,25 +305,8 @@ private fun ArtistList(state: LibraryUiState, vm: LibraryViewModel, cover: Cover
 private fun artistCounts(artist: LibraryArtist): String = listOfNotNull(
     pluralStringResource(R.plurals.library_albums_count, artist.albumCount, artist.albumCount)
         .takeIf { artist.albumCount > 0 || artist.appearsOnCount == 0 },
-    stringResource(R.string.library_appears_on_count, artist.appearsOnCount).takeIf { artist.appearsOnCount > 0 },
+    pluralStringResource(R.plurals.library_appears_on_count, artist.appearsOnCount, artist.appearsOnCount).takeIf { artist.appearsOnCount > 0 },
 ).joinToString(" · ")
-
-/** Why the list below is dimmed: how old it is, and another try. */
-@Composable
-private fun OfflineLine(readAt: Long, onRetry: () -> Unit) {
-    val context = LocalContext.current
-    val locale = remember(context) { AppLanguage.locale(context) }
-    Row(
-        Modifier.fillMaxWidth().padding(horizontal = 16.dp).testTag("library_offline"),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            stringResource(R.string.library_offline, relativeSyncTime(readAt, System.currentTimeMillis(), locale)),
-            style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f),
-        )
-        TextButton(onClick = onRetry) { Text(stringResource(R.string.library_retry)) }
-    }
-}
 
 /** The albums first, under the artist's name; similar artists after the
  * last album, in the same scrolling surface. */
@@ -493,10 +504,10 @@ private fun AlbumGrid(state: LibraryUiState, artist: String, vm: LibraryViewMode
                         url = url, contentDescription = null,
                         pairing = cover.pairing, modifier = Modifier.fillMaxWidth().aspectRatio(1f),
                     )
-                    Text(album.album, style = MaterialTheme.typography.bodySmall, maxLines = 1)
+                    Text(album.album, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(
                         albumSubtitle(state, album), style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.outline, maxLines = 1,
+                        color = MaterialTheme.colorScheme.outline, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
@@ -506,7 +517,6 @@ private fun AlbumGrid(state: LibraryUiState, artist: String, vm: LibraryViewMode
     }
 }
 
-private const val OFFLINE_ALPHA = 0.6f
 private val GRID_PADDING = 12.dp
 private val GRID_SPACING = 8.dp
 private const val LIST_WEIGHT = 2f

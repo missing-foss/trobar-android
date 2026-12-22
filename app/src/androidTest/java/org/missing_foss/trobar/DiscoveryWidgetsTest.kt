@@ -37,7 +37,6 @@ import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isToggleable
-import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -62,7 +61,7 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class DiscoveryWidgetsTest {
     @get:Rule
-    val compose = createComposeRule()
+    val compose = composeRule()
 
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
     private lateinit var server: MockWebServer
@@ -378,7 +377,7 @@ class DiscoveryWidgetsTest {
         Thread.sleep(SETTLE_MS)
         compose.waitForIdle()
         assertEquals(1, libraryOpens)
-        assertEquals(LibraryTarget("A", "One", details = true), shared.state.value.libraryTarget)
+        assertEquals(LibraryTarget("A", "One", details = true, fromHome = true), shared.state.value.libraryTarget)
         assertTrue("a single tap wrote ${basket.staged}", basket.staged.isEmpty())
         compose.onAllNodes(hasTestTag("basket_flight"), useUnmergedTree = true).assertCountEquals(0)
     }

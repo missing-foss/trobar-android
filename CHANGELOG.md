@@ -12,6 +12,131 @@ is its tag's. Versions before 2.14.0 are in the git log.
 
 ## [Unreleased]
 
+## [2.17.0]
+
+### Added
+
+- An SBOM of the release APK: `./gradlew :app:cyclonedxDirectBom` writes
+  `app/build/sbom/trobar-<version>.apk.cdx.json` (CycloneDX 1.7), listing every
+  library inside the APK with its version, the vendored FreeDroidWarn included.
+
+- After a format change on the server (to MP3, say, or another MP3 rate),
+  each track comes again in its new format and the old file stays. The app
+  now lists those old copies: in the basket, or in Settings' sync card in
+  the simple layout, with the space they take. **Delete the old files** asks
+  first, then deletes them; **Keep the old files** leaves them, and Trobar
+  never touches them again. Nothing is deleted without that choice. This
+  needs a server that names the file a track replaces.
+
+- Under "Locally deleted files: Ask me", a sync that runs on its own and
+  finds tracks deleted from the phone asks through a notification:
+  **Download again** or **Remove from sync**, for all of them. Until it is
+  answered they are neither downloaded again nor removed. Tapping it opens
+  the same screen as Sync now's question, album by album, and an answer
+  starts the sync straight away.
+
+- Plays from other music apps can count too. Under Scrobbling, choose which
+  apps on the phone to follow: a play of music counts once a chosen share of
+  the track has played (70 % by default), and goes to the server with the
+  next sync, which sends it to your scrobbling services. Android grants this
+  through notification access, but no notification is read. It is off until
+  you turn it on.
+- The scrobbling screen switches each set-up service on or off, and Keep
+  plays for the whole account, from the phone.
+- Server notifications: Settings → Notifications can show the server's
+  notifications as a card on Home, and also as Android notifications, checked
+  at each sync. Both are off by default.
+- A track no longer on the server: a manual sync asks whether to keep the
+  phone's copy for good or delete it. When the phone has no copy, you can
+  forget the track.
+- Settings → Storage says when the sync folder also holds music Trobar didn't
+  put there, with how many files and how much space. They are offered for
+  deletion only when you switch that on.
+- On Android 17, the app asks for local-network access when the server is
+  on the local network. Without it, a sync pauses and says why, and tapping
+  the Sync paused notification asks for it, or opens Trobar's page in
+  Android's settings once Android stops asking.
+- Selections for a device say how many of each selection's tracks were
+  removed from sync on that device.
+
+### Changed
+
+- French says « titres » for tracks everywhere. It used to mix « morceaux »,
+  « pistes » and « titres ».
+- In the basket, the device's name at the top of each section changes it:
+  everything staged in that section moves to the device chosen.
+- In the full app, Sync now is in the basket. With nothing staged, the basket
+  shows where the device it sends to stands (up to date, or tracks still to
+  download) and, for this phone, Sync now; the
+  "For …" line at its top changes the device. For another device it shows
+  what waits for it and when it was last seen. Settings keeps the last sync
+  and says where Sync now went; the minimal layout keeps its own Sync now.
+- Under "Locally deleted files: Ask me", Sync now asks first when tracks it
+  synced have been deleted from the phone: a screen lists them by album, and
+  each album is downloaded again or removed from this phone's sync (Every
+  album sets them all). Sync tells the server and starts the sync; Not now
+  syncs everything else, leaves those files as they are and asks again next
+  time. The "N tracks are missing locally" notice in Settings and in the
+  basket is gone, with its Re-download and Mark as deleted: the question
+  replaces it. When some tracks downloaded again still can't be put back,
+  the result says how many.
+- The app now targets Android 17 (API 37) and draws edge to edge on every
+  version: each screen's top bar runs up behind the status bar, whose icons
+  follow the app's theme, and fields stay above the keyboard.
+- The Playlists tab's Sort has a direction: a small arrow beside the Sort icon
+  shows it, and choosing the current sort again in the menu turns it round.
+  Each sort starts in its natural direction (names A to Z, the others most
+  first), playlists that tie stay in name order, and the direction is kept
+  with the sort. The Name option no longer says "(A–Z)".
+- Offline, every screen shows what it last read from the server, dimmed,
+  under one line that says when, with Retry: Home, Playlists, the Library,
+  the basket, subscriptions, selections and Settings. Each problem has one
+  message, and the red line goes once the server answers.
+- The Library's artist search is the Material search bar.
+- Home's Devices widget says when each device was last seen in the phone's
+  own time, as "5 minutes ago", not in the server's UTC.
+- Errors on screen and sync failures use fixed sentences, never an
+  exception's text.
+- A waiting manual sync takes a new network setting at once, says why it
+  waits, and Sync now can restart it.
+- In the light themes, the top bar takes the page's colour and the bottom
+  bar a step deeper.
+- The missing files question names each album as the Library does, not by
+  its folder, and keeps its notification until it is answered.
+
+### Fixed
+
+- Back from Library, Playlists or Settings goes straight to Home, without the
+  page shrinking into a card as if a screen were closing.
+- A link shared to Trobar while it is open goes to the open app, instead of
+  starting a second copy of it beside the first.
+- After the Home widgets are reordered, Home shows the new first widget at
+  the top. It used to come back scrolled down, with that widget out of sight
+  above the others.
+- While the Home widgets screen is loading, it shows a spinner. It used to say
+  "No widgets on Home." with Add widget off until the list arrived.
+- The thanks card's French heading reads "Merci", one word. It used to be
+  split as "Mer ci".
+- Back from an album or playlist opened on Home returns to Home in one step.
+- Covers already shown once appear at once on the next screen, instead of
+  the placeholder first.
+- Playlist tracks are numbered from 1.
+- Home counts the artists the way the Library lists them.
+- Apps seen playing show the app's name, not its package name.
+- A track downloaded again under a new name is no longer listed as missing.
+- The basket sends one change at a time for each device while the server
+  answers.
+- Offline, Settings shows the device's name it last read, not « … ».
+- Cut titles end with an ellipsis.
+- About shows the licence as flowing paragraphs, and the third-party notices
+  as text listing only what the app includes.
+
+Some of this needs trobar-server 2.19.0: plays from other apps, switching
+services and Keep plays, server notifications, tracks no longer on the
+server, the old copies a format change leaves, and how many tracks were
+removed from sync. With an older server,
+those parts stay hidden or say the server needs updating.
+
 ## [2.16.0]
 
 ### Added

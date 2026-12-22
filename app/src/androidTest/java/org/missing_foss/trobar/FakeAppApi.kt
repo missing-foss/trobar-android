@@ -31,6 +31,11 @@ class FakeAppApi(
     val items = CopyOnWriteArrayList<Item>() // read by basket GETs while stages add: copy-on-write
     val ownedBy = mutableMapOf<Long, String>() // device id -> another account's name: pinned, not this account's own
     val icons = mutableMapOf<Long, String>() // device id -> the icon chosen for it; absent, none is
+    val pendingCounts = mutableMapOf<Long, Int>() // device id -> tracks the server still has to send it; absent, none
+    val lastSeen = mutableMapOf<Long, String>() // device id -> when it was last seen, as the server writes it
+    val missingResolutions = CopyOnWriteArrayList<String>() // the bodies of POST /api/device/missing-tracks
+    val goneKeeps = CopyOnWriteArrayList<String>() // the bodies of POST /api/device/gone
+    val acks = CopyOnWriteArrayList<String>() // the bodies of POST /api/device/ack
     var usageUsedBytes = 900L
     var usageMaxBytes: Long? = 1000L // the admin-set limit; null when none is set
     var usageReportedTotalBytes: Long? = null // what the device last reported for its whole volume
@@ -40,6 +45,10 @@ class FakeAppApi(
     var basketReadFailsAfterSend = false
     private var sent = false
     val sends = CopyOnWriteArrayList<List<Long>>()
+    // When set, a fan-out is counted at once but waits for it before
+    // answering: a slow server, so a test can tap again while a send is on its way.
+    @Volatile var holdSend: CountDownLatch? = null
+    var failSend = false // a fan-out answers 500 and sends nothing
 
     // The library half: artists with their albums, similar artists per
     // artist, and what the profile says about the view.
@@ -57,6 +66,8 @@ class FakeAppApi(
     data class FakeSelection(
         val id: Long, val type: String, val target: String, val title: String?, val device: Long,
         val albumTracks: Int? = null, val appearsOnTracks: Int? = null, val appearsOnOf: Int? = null,
+        /** excluded_by_device, by device id. */
+        val excluded: Map<Long, Int> = emptyMap(),
     )
     val selections = CopyOnWriteArrayList<FakeSelection>()
     val selectionRemovals = CopyOnWriteArrayList<Pair<String, String>>() // (type, target) each remove asked
@@ -86,6 +97,7 @@ class FakeAppApi(
     @Volatile var failArtists = false // the artists route answers 500
     @Volatile var refuseArtists = false // the artists route answers 401
     @Volatile var dropArtists = false // the artists route closes the connection: no server there
+    @Volatile var dropEverything = false // every route closes the connection: the phone is offline
     private var nextId = 100L
 
     fun artist(name: String, vararg albums: Triple<String, Int?, Int>) { this.albums[name] = albums.toList() }
@@ -98,11 +110,12 @@ class FakeAppApi(
         val path = request.path ?: ""
         val method = request.method
         return when {
+            dropEverything -> MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST)
             path == "/api/app/whoami" -> json("""{"user_id": 1, "username": "alice", "is_admin": $isAdmin, "device_id": $thisDeviceId, "device_name": "Pixel", "app_api": 1}""")
             path == "/api/app/devices" -> json(JSONArray(devices.map { (id, name) ->
                 JSONObject().put("id", id).put("name", name).put("device_type", "phone").put("max_size_bytes", JSONObject.NULL)
-                    .put("owner_username", ownedBy[id] ?: "alice").put("is_own", id !in ownedBy).put("is_pinned", id in ownedBy).put("last_seen_at", JSONObject.NULL)
-                    .put("sync_status", JSONObject().put("pending_count", 0).put("last_synced_at", JSONObject.NULL))
+                    .put("owner_username", ownedBy[id] ?: "alice").put("is_own", id !in ownedBy).put("is_pinned", id in ownedBy).put("last_seen_at", lastSeen[id] ?: JSONObject.NULL)
+                    .put("sync_status", JSONObject().put("pending_count", pendingCounts[id] ?: 0).put("last_synced_at", JSONObject.NULL))
                     .put("icon", icons[id] ?: JSONObject.NULL)
                     .put("autofit", JSONObject().put("enabled", id in autofitTracks).put("tracks", autofitTracks[id] ?: 0))
             }).toString())
@@ -215,6 +228,7 @@ class FakeAppApi(
                     JSONObject().put("id", s.id).put("type", s.type).put("target", s.target).put("created_at", "")
                         .put("created_by_username", "alice").put("title", s.title ?: JSONObject.NULL)
                         .put("device_ids", s.device.toString()).put("album_tracks", s.albumTracks ?: JSONObject.NULL)
+                        .put("excluded_by_device", JSONObject(s.excluded.mapKeys { it.key.toString() }))
                         .put(
                             "appears_on",
                             s.appearsOnTracks?.let {
@@ -235,6 +249,8 @@ class FakeAppApi(
             path == "/api/app/basket/fan-out" && method == "POST" -> {
                 val ids = JSONObject(request.body.readUtf8()).getJSONArray("device_ids").let { a -> List(a.length()) { a.getLong(it) } }
                 sends += ids
+                holdSend?.await(UI_WAIT_MS, TimeUnit.MILLISECONDS)
+                if (failSend) return MockResponse().setResponseCode(500).setBody("""{"error": "Storage failed"}""")
                 sent = true
                 val sent = items.filter { it.deviceIds.any(ids::contains) }
                 sent.forEach { it.deviceIds.removeAll(ids) }
@@ -251,6 +267,18 @@ class FakeAppApi(
                 val id = Regex("/api/app/basket/(\\d+)").find(path)!!.groupValues[1].toLong()
                 items.removeAll { it.id == id }
                 ok()
+            }
+            path == "/api/device/gone" && method == "POST" -> {
+                goneKeeps.add(request.body.readUtf8())
+                json("""{"status": "ok", "kept": 0}""")
+            }
+            path == "/api/device/ack" && method == "POST" -> {
+                acks.add(request.body.readUtf8())
+                json("""{"status": "ok"}""")
+            }
+            path == "/api/device/missing-tracks" && method == "POST" -> {
+                missingResolutions.add(request.body.readUtf8())
+                json("""{"status": "ok"}""")
             }
             else -> MockResponse().setResponseCode(599).setBody("unscripted request: $method $path")
         }

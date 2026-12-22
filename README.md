@@ -20,7 +20,7 @@ up that way server-side).
 <p align="center">
   <img src="docs/screenshots/phone-02-home.png" width="200" alt="Home: recently added albums">
   <img src="docs/screenshots/phone-03-library.png" width="200" alt="Library: artists">
-  <img src="docs/screenshots/phone-05-syncing.png" width="200" alt="Settings during a sync">
+  <img src="docs/screenshots/phone-05-syncing.png" width="200" alt="The basket during a sync">
   <img src="docs/screenshots/phone-06-themes.png" width="200" alt="The theme picker">
 </p>
 
@@ -61,6 +61,11 @@ That's the reliable method everywhere. There's also a one-tap button:
 **Without Obtainium**: download the APK from
 [Releases](https://github.com/missing-foss/trobar-android/releases)
 (tags `vX.Y.Z`) and install it.
+
+**Installed from the APK file?** On Android 13 and later, Android greys out the
+switch Trobar needs to scrobble other apps. To unlock it: tap the greyed switch
+once and close Android's message, then open App info, open the three-dot menu
+and choose **Allow restricted settings**, and come back to Trobar. Installs through Obtainium don't need this.
 
 ## A warning you will see after updates
 
@@ -105,8 +110,18 @@ In the Trobar web app, choose **Add a mobile device** and **Generate pairing
 code**. Scan the QR code with the app's enrolment screen, or type the server
 URL and the code, then pick a sync folder: the app creates its own device on
 the server. Full walkthrough:
-[the Android client guide](https://missing-foss.github.io/trobar-server/clients/android/)
+[the Android client guide](https://missing-foss.org/trobar-server/clients/android/)
 in the Trobar documentation.
+
+**HTTPS needs a publicly trusted certificate**, such as one from Let's
+Encrypt. A self-signed certificate, or a certificate authority you installed
+on the phone yourself, is not trusted by the app.
+
+**On Android 17 and later**, a server on your home network needs Android's
+*Nearby devices* permission, which Trobar asks for when you pair. That
+includes a public hostname your home DNS resolves to the server's local
+address. A server reached over the internet doesn't need it. To change it
+later: Android's Settings → Apps → Trobar → Permissions → Nearby devices.
 
 ## Icon packs
 
@@ -149,4 +164,4 @@ Support pays for test devices, infrastructure and Claude. Mostly, it buys a good
 `GPL-3.0-or-later` — see [LICENSE](LICENSE). Contributions are welcome
 under the same license; see [CONTRIBUTING.md](CONTRIBUTING.md).
 
-Contributing a translation? See [Translating Trobar](https://missing-foss.github.io/trobar-server/project/translations/).
+Contributing a translation? See [Translating Trobar](https://missing-foss.org/trobar-server/project/translations/).

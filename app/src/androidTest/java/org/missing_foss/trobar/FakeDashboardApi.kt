@@ -9,6 +9,7 @@ import java.util.concurrent.TimeUnit
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.RecordedRequest
+import okhttp3.mockwebserver.SocketPolicy
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -59,6 +60,9 @@ class FakeDashboardApi(private val base: FakeAppApi = FakeAppApi()) : Dispatcher
     var delegations = 1
     var statsJson = """{"total_tracks": 42, "total_duration_seconds": 3600, "by_codec": {"flac": {"tracks": 42, "bytes": 1000}}, "by_decade": {"1990s": 42}}"""
     @Volatile var patchReplyDelayMs = 0L
+    @Volatile var catalogReplyDelayMs = 0L // a slow first load: the catalog answered late
+    @Volatile var dropEverything = false // every route closes the connection: the phone is offline
+    @Volatile var dropRoutes: Set<String> = emptySet() // these routes alone close the connection
     val monthsAsked = ConcurrentHashMap<String, MutableList<Int>>()
     val mostPlayedAsked = CopyOnWriteArrayList<Pair<String, Int>>() // (period, limit) as queried
 
@@ -67,10 +71,12 @@ class FakeDashboardApi(private val base: FakeAppApi = FakeAppApi()) : Dispatcher
         val route = path.substringBefore('?')
         hits.merge(route, 1, Int::plus)
         return when {
+            dropEverything || route in dropRoutes -> MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST)
             path == "/api/app/whoami" -> json(
                 """{"user_id": 1, "username": "alice", "is_admin": $isAdmin, "device_id": 1, "device_name": "Pixel", "app_api": 1}""",
             )
             path == "/api/app/dashboard/catalog" -> json(JSONArray(catalog.map { (id, admin) -> JSONObject().put("id", id).put("admin_only", admin) }).toString())
+                .setHeadersDelay(catalogReplyDelayMs, TimeUnit.MILLISECONDS)
             path == "/api/app/dashboard/widgets" && request.method == "GET" -> json(prefsJson())
             path == "/api/app/dashboard/widgets" && request.method == "PATCH" -> {
                 val body = JSONObject(request.body.readUtf8())

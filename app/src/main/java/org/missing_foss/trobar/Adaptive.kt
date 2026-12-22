@@ -2,6 +2,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package org.missing_foss.trobar
 
+import androidx.core.view.WindowCompat
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -107,11 +111,15 @@ fun adaptiveContentWidth(): Modifier =
 @Composable
 fun BrandHeader(title: String, subtitle: String) {
     val short = isCompactHeight()
+    LightStatusBarIconsWhileShown()
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(if (short) 132.dp else 220.dp)
-            .background(BrandGradientBrush),
+            // The gradient runs up behind the status bar (the app draws edge
+            // to edge); the logo and text keep their place below it.
+            .background(BrandGradientBrush)
+            .statusBarsPadding()
+            .height(if (short) 132.dp else 220.dp),
         contentAlignment = Alignment.Center,
     ) {
         Column(
@@ -128,5 +136,21 @@ fun BrandHeader(title: String, subtitle: String) {
                 textAlign = TextAlign.Center,
             )
         }
+    }
+}
+
+/** The brand gradient is dark whatever the theme, so the status bar's icons
+ * are light while a [BrandHeader] is on screen, and go back to what the
+ * theme set when it leaves. */
+@Composable
+private fun LightStatusBarIconsWhileShown() {
+    val view = LocalView.current
+    if (view.isInEditMode) return
+    DisposableEffect(view) {
+        val window = (view.context as? android.app.Activity)?.window ?: return@DisposableEffect onDispose {}
+        val controller = WindowCompat.getInsetsController(window, view)
+        val before = controller.isAppearanceLightStatusBars
+        controller.isAppearanceLightStatusBars = false
+        onDispose { controller.isAppearanceLightStatusBars = before }
     }
 }

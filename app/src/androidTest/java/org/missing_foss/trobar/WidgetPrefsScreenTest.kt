@@ -18,7 +18,6 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
@@ -26,8 +25,8 @@ import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -60,7 +59,7 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class WidgetPrefsScreenTest {
     @get:Rule
-    val compose = createComposeRule()
+    val compose = composeRule()
 
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
     private lateinit var server: MockWebServer
@@ -393,12 +392,38 @@ class WidgetPrefsScreenTest {
     }
 
     @Test
-    fun withEveryWidgetRemovedTheScreenSaysSoAndOffersAdd() {
+    fun withEveryWidgetRemovedTheScreenSaysSoAndOffersAdd() = everyWidgetRemovedOffersAdd(catalogReplyDelayMs = 0L)
+
+    @Test
+    fun withEveryWidgetRemovedAndASlowCatalogAddComesOnOnceItLoads() = everyWidgetRemovedOffersAdd(catalogReplyDelayMs = SLOW_CATALOG_MS)
+
+    // "No widgets on Home." is also what the screen says while the catalog
+    // is still on its way, with Add off: there is nothing hidden to add yet.
+    // So the text alone doesn't mean the load is over; Add coming on does.
+    private fun everyWidgetRemovedOffersAdd(catalogReplyDelayMs: Long) {
         api.disabled = PREFS_ORDER.toMutableList()
+        api.catalogReplyDelayMs = catalogReplyDelayMs
         setScreen()
         waitForText("No widgets on Home.")
+        compose.waitUntil(timeoutMillis = UI_WAIT_MS) {
+            compose.onAllNodes(hasTestTag("widget_add") and isEnabled()).fetchSemanticsNodes().isNotEmpty()
+        }
         compose.onAllNodesWithTag("widget_prefs_widgets").assertCountEquals(0)
-        compose.onNodeWithTag("widget_add").assertIsEnabled()
+        compose.onNodeWithText("No widgets on Home.").assertIsDisplayed()
+    }
+
+    @Test
+    fun whileTheCatalogIsOnItsWayTheScreenShowsASpinnerNotNoWidgets() {
+        // Every widget on Home, and a catalog that answers late: the screen
+        // must not say there are none, nor offer Add, before it knows.
+        api.catalogReplyDelayMs = SLOW_CATALOG_MS
+        setScreen()
+        compose.onNodeWithTag("widget_prefs_loading").assertIsDisplayed()
+        compose.onAllNodesWithText("No widgets on Home.").assertCountEquals(0)
+        compose.onAllNodesWithTag("widget_add").assertCountEquals(0)
+        waitForText("Recently released")
+        compose.onAllNodesWithTag("widget_prefs_loading").assertCountEquals(0)
+        compose.onAllNodesWithText("No widgets on Home.").assertCountEquals(0)
     }
 
     @Test
@@ -497,6 +522,7 @@ class WidgetPrefsScreenTest {
         const val NARROWEST_PHONE_DP = 320 // the smallest width Android's compatibility definition allows a phone
         const val LARGEST_FONT_SCALE = 2f
         const val DRAG_STEPS = 12
+        const val SLOW_CATALOG_MS = 1_500L // a catalog this late failed the old assertion 3 of 3
         /** The rows a non-admin sees, in the fake's default order. */
         val PREFS_ORDER = listOf(
             WidgetIds.LIBRARY, WidgetIds.DEVICES, WidgetIds.SUGGESTIONS,

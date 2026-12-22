@@ -27,6 +27,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
+import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.compose.ui.platform.testTag
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 import org.json.JSONException
@@ -60,6 +62,15 @@ fun AppApiGate(pairing: Prefs.Pairing, minLevel: Int = APP_API_MIN, content: @Co
     // where it is written.
     var probedLevel by remember(pairing) { mutableStateOf<Int?>(null) }
     var retryKey by remember { mutableIntStateOf(0) }
+    // Android 17 without the local-network permission, for a server on the
+    // local network: no probe, which would only time out. The shell's banner
+    // explains; back from the permission dialog, the probe runs.
+    val localNetwork = LocalLocalNetworkAccess.current
+    var waitingForLocalNetwork by remember { mutableStateOf(false) }
+    LifecycleResumeEffect(waitingForLocalNetwork) {
+        if (waitingForLocalNetwork) retryKey++
+        onPauseOrDispose {}
+    }
 
     // The decision is taken on the value this composition saw, not on a
     // live read inside the effect. The effect body runs after the store's
@@ -73,6 +84,9 @@ fun AppApiGate(pairing: Prefs.Pairing, minLevel: Int = APP_API_MIN, content: @Co
     LaunchedEffect(pairing, current, retryKey) {
         if (current != null) return@LaunchedEffect
         probeFailed = false
+        val blocked = withContext(Dispatchers.IO) { localNetwork.blocks(context, pairing.serverUrl) }
+        waitingForLocalNetwork = blocked
+        if (blocked) return@LaunchedEffect
         Log.d(TAG, "app api probe start (retry $retryKey)")
         try {
             val info = withContext(Dispatchers.IO) {
@@ -115,6 +129,7 @@ fun AppApiGate(pairing: Prefs.Pairing, minLevel: Int = APP_API_MIN, content: @Co
     }
 
     when {
+        current == null && waitingForLocalNetwork -> Box(Modifier.fillMaxSize().testTag("gate_waiting_for_local_network"))
         current == null && probeFailed -> GateMessage(stringResource(R.string.app_api_unreachable)) {
             Button(onClick = { retryKey++ }) { Text(stringResource(R.string.conn_retry)) }
         }

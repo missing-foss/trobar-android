@@ -159,9 +159,12 @@ fun SwitchRow(
     label: String,
     description: String,
     checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit,
+    // Null while a change is on its way: the row shows it but takes no tap.
+    onCheckedChange: ((Boolean) -> Unit)?,
     modifier: Modifier = Modifier,
+    leading: (@Composable () -> Unit)? = null,
 ) {
+    val enabled = onCheckedChange != null
     Row(
         modifier = modifier
             .fillMaxWidth()
@@ -170,12 +173,13 @@ fun SwitchRow(
             // descendant semantics on its own, so the Switch below is set to
             // onCheckedChange = null: it stays purely visual so its own touch
             // target doesn't compete with the Row's.
-            .toggleable(value = checked, onValueChange = onCheckedChange, role = Role.Switch)
+            .toggleable(value = checked, enabled = enabled, onValueChange = { onCheckedChange?.invoke(it) }, role = Role.Switch)
             .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        Icon(icon, contentDescription = null,
+        // [leading], when given, takes the icon's place: an app's own icon.
+        leading?.invoke() ?: Icon(icon, contentDescription = null,
             tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(22.dp))
         // The switch goes under the text when a word of it would not fit
         // beside the switch, instead of that word breaking in two.
@@ -187,7 +191,7 @@ fun SwitchRow(
                         color = MaterialTheme.colorScheme.outline)
                 }
             },
-            controls = { Switch(checked = checked, onCheckedChange = null, modifier = Modifier.padding(start = 16.dp)) },
+            controls = { Switch(checked = checked, onCheckedChange = null, enabled = enabled, modifier = Modifier.padding(start = 16.dp)) },
             modifier = Modifier.weight(1f),
         )
     }

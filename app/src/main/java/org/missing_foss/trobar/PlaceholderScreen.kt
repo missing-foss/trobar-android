@@ -37,6 +37,7 @@ fun PlaceholderScreen(
     Scaffold(
         topBar = {
             TopAppBar(
+                colors = trobarTopAppBarColors(),
                 title = { Text(title) },
                 navigationIcon = {
                     if (onBack != null) {

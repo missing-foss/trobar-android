@@ -3,9 +3,10 @@
 // The four widgets that are not cover grids, on the real host with the
 // real registry: the library's counts, hours and two charts (and an empty
 // frame, not a crash, on zero data); the devices with the owner badge only
-// on a pinned device and one failed usage read not taking the others
-// down; the most-played bars, the two empty states and the query as sent;
-// the administration counts for an admin, and no request at all for a
+// on a pinned device, one failed usage read not taking the others down,
+// and when each was last seen, relative, whatever the phone's zone; the
+// most-played bars, the two empty states and the query as sent; the
+// administration counts for an admin, and no request at all for a
 // non-admin.
 
 package org.missing_foss.trobar
@@ -26,7 +27,6 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -40,6 +40,8 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import java.util.Locale
 import okhttp3.mockwebserver.MockWebServer
+import org.json.JSONArray
+import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -51,7 +53,7 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class RemainingWidgetsTest {
     @get:Rule
-    val compose = createComposeRule()
+    val compose = composeRule()
 
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
     private lateinit var server: MockWebServer
@@ -81,7 +83,7 @@ class RemainingWidgetsTest {
         api.disabled = (everyWidget - ids.toSet()).toMutableList()
     }
 
-    private fun setScreen(widthDp: Int? = null, fontScale: Float? = null, french: Boolean = false) {
+    private fun setScreen(widthDp: Int? = null, fontScale: Float? = null, french: Boolean = false, appApiLevel: Int = 0) {
         val pairing = Prefs.Pairing(serverUrl = server.url("/").toString(), token = "test-token")
         val shared = testAppState(context, pairing)
         val vm = HomeViewModel(
@@ -89,6 +91,7 @@ class RemainingWidgetsTest {
             AppApiClient(context, pairing.serverUrl, pairing.token),
             WidgetRegistry.all,
             shared,
+            appApiLevel = { appApiLevel },
         )
         compose.setContent {
             val base = LocalContext.current
@@ -142,15 +145,34 @@ class RemainingWidgetsTest {
     }
 
     @Test
+    fun fromTheAlbumArtistLevelTheWidgetCountsTheListTheLibraryShows() {
+        // The Library lists by album artist from this level, and that list
+        // also holds an artist credited only as an album's artist: counting
+        // the track-artist list instead said 847 artists beside a Library
+        // of 850.
+        only("library")
+        app.albumArtistRows += JSONObject().put("artist", "Aphelion").put("track_count", 18).put("album_count", 2)
+            .put("appears_on_count", 0).put("albums", JSONArray(listOf("Event Horizon", "Parallax")))
+        app.albumArtistRows += JSONObject().put("artist", "Borealis").put("track_count", 5).put("album_count", 1)
+            .put("appears_on_count", 1).put("albums", JSONArray(listOf("Dawn")))
+        app.albumArtistRows += JSONObject().put("artist", "Various Artists").put("track_count", 12).put("album_count", 1)
+            .put("appears_on_count", 0).put("albums", JSONArray(listOf("Night Drive")))
+        setScreen(appApiLevel = APP_API_ALBUM_ARTISTS)
+        compose.waitForText("3 artists · 4 albums")
+        assertEquals(1, api.hits("/api/app/library/album-artists"))
+        assertEquals(0, api.hits("/api/app/library/artists"))
+    }
+
+    @Test
     fun theChartLegendKeepsEachEntryWholeOnTheNarrowestPhone() {
         only("library")
         api.statsJson = """{"total_tracks": 23, "total_duration_seconds": 7300,
             "by_codec": {"flac": {"tracks": 20, "bytes": 8000}, "mp3": {"tracks": 3, "bytes": 200}}, "by_decade": {"2000s": 18, "2010s": 5}}"""
         setScreen(widthDp = NARROWEST_PHONE_DP, fontScale = LARGEST_FONT_SCALE, french = true)
         compose.waitForText("stockage %")
-        // Beside "morceaux %", the second entry was left too little and broke
+        // Beside "titres %", the second entry was left too little and broke
         // as "stockag/e %".
-        assertEquals(emptyList<String>(), listOf("morceaux %", "stockage %").filter { breaksMidWord(it) })
+        assertEquals(emptyList<String>(), listOf("titres %", "stockage %").filter { breaksMidWord(it) })
     }
 
     @Test
@@ -192,6 +214,45 @@ class RemainingWidgetsTest {
         inDevice(1, "0.6 GB of 1.0 GB").assertCountEquals(1)
         inDevice(2, "0.6 GB of 1.0 GB").assertCountEquals(1)
         compose.onAllNodesWithText("never seen · up to date").assertCountEquals(2)
+    }
+
+    /** Five minutes ago (and ten seconds, so a slow run still reads 5), as the server writes it: UTC. */
+    private fun fiveMinutesAgoUtc(): String =
+        java.time.LocalDateTime.now(java.time.ZoneOffset.UTC).minusMinutes(5).minusSeconds(10)
+            .format(java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss"))
+
+    /** Runs [block] with the phone an hour off UTC (and in [locale]), then restores both. */
+    private fun inParis(locale: Locale, block: () -> Unit) {
+        val zone = java.util.TimeZone.getDefault()
+        val language = Locale.getDefault()
+        java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone("Europe/Paris"))
+        Locale.setDefault(locale)
+        try {
+            block()
+        } finally {
+            java.util.TimeZone.setDefault(zone)
+            Locale.setDefault(language)
+        }
+    }
+
+    @Test
+    fun aDeviceSeenFiveMinutesAgoSaysSoInThePhonesZone() = inParis(Locale.ENGLISH) {
+        only("devices")
+        app.lastSeen[1L] = fiveMinutesAgoUtc()
+        setScreen()
+        compose.waitForText("Car")
+        // It showed the server's raw UTC time: "seen 2026-12-13 09:30:14" at 10:30 in Paris.
+        inDevice(1, "seen 5 minutes ago · up to date").assertCountEquals(1)
+        inDevice(2, "never seen · up to date").assertCountEquals(1)
+    }
+
+    @Test
+    fun aDeviceSeenFiveMinutesAgoSaysSoInFrench() = inParis(Locale.FRENCH) {
+        only("devices")
+        app.lastSeen[1L] = fiveMinutesAgoUtc()
+        setScreen(french = true)
+        compose.waitForText("Car")
+        inDevice(1, "vu il y a 5 minutes · à jour").assertCountEquals(1)
     }
 
     @Test

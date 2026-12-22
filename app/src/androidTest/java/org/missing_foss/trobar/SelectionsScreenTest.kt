@@ -7,9 +7,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -28,7 +28,7 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class SelectionsScreenTest {
     @get:Rule
-    val compose = createComposeRule()
+    val compose = composeRule()
 
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
     private lateinit var server: MockWebServer
@@ -37,6 +37,7 @@ class SelectionsScreenTest {
 
     @Before
     fun startServer() {
+        OfflineAnswers.clear(context)
         api = FakeAppApi()
         server = MockWebServer()
         server.dispatcher = api
@@ -64,6 +65,27 @@ class SelectionsScreenTest {
     private fun album() = FakeAppApi.FakeSelection(5, "album", "Aphelion||Parallax", "Parallax", 1)
 
     @Test
+    fun offlineTheSelectionsShowWhatWasLastReadAndSayHowOld() {
+        api.selections += FakeAppApi.FakeSelection(4, "artist", "Aphelion", "Aphelion", 1)
+        // An earlier visit, while the server answered.
+        val client = AppApiClient(context, server.url("/").toString(), "test-token")
+        client.devices()
+        client.selections()
+        api.dropEverything = true
+        setScreen()
+        compose.waitUntil(timeoutMillis = UI_WAIT_MS) {
+            compose.onAllNodes(hasTestTag("selections_offline")).fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithText("Aphelion").assertExists()
+        api.dropEverything = false
+        compose.onNodeWithText("Retry").performClick()
+        compose.waitUntil(timeoutMillis = UI_WAIT_MS) {
+            compose.onAllNodes(hasTestTag("selections_offline")).fetchSemanticsNodes().isEmpty()
+        }
+        compose.onNodeWithText("Aphelion").assertExists()
+    }
+
+    @Test
     fun showsEachTypeInItsGroupAndOnlyThisDevice() {
         api.selections += FakeAppApi.FakeSelection(4, "artist", "Aphelion", "Aphelion", 1)
         api.selections += album()
@@ -86,6 +108,22 @@ class SelectionsScreenTest {
         waitForText("Aphelion on Night Drive")
         compose.onNodeWithText("2 of 14 tracks").assertIsDisplayed()
         compose.onNodeWithText("Aphelion · whole album, 9 tracks").assertIsDisplayed()
+    }
+
+    @Test
+    fun tracksThisDeviceRemovedFromSyncAreSaidUnderTheirSelection() {
+        // Device 1 answered "remove from sync" for the whole of Parallax and
+        // one track of the artist; device 2's exclusions are not this device's,
+        // and a zero says nothing.
+        api.selections += FakeAppApi.FakeSelection(9, "album", "Aphelion||Parallax", "Parallax", 1, albumTracks = 10, excluded = mapOf(1L to 10, 2L to 3))
+        api.selections += FakeAppApi.FakeSelection(4, "artist", "Aphelion", "Aphelion", 1, excluded = mapOf(1L to 1))
+        api.selections += FakeAppApi.FakeSelection(6, "playlist", "7", "Road Trip", 1, excluded = mapOf(2L to 4, 1L to 0))
+        setScreen()
+        waitForText("Parallax")
+        compose.onNodeWithText("Aphelion · whole album, 10 tracks").assertIsDisplayed()
+        compose.onNodeWithTag("selection_removed_here_9").assertIsDisplayed().assertTextEquals("10 tracks removed from sync")
+        compose.onNodeWithTag("selection_removed_here_4").assertIsDisplayed().assertTextEquals("1 track removed from sync")
+        compose.onAllNodes(hasTestTag("selection_removed_here_6")).assertCountEquals(0)
     }
 
     @Test

@@ -16,7 +16,8 @@ private const val HTTP_BAD_REQUEST = 400
 internal interface EntryEditorHost {
     fun show(playlistId: Long, entries: List<PlaylistEntry>)
     fun changedElsewhere(playlistId: Long)
-    fun failed(message: String?)
+    /** A write or read of the entries failed: the screen says so in its own words. */
+    fun failed(e: Throwable)
     suspend fun saved()
 }
 
@@ -124,11 +125,11 @@ internal class PlaylistEntryEditor(
                 carryOver(sent, fresh)
                 host.saved()
             } catch (e: ServerErrorException) {
-                if (e.code == HTTP_BAD_REQUEST) reload() else host.failed(e.message)
+                if (e.code == HTTP_BAD_REQUEST) reload() else host.failed(e)
             } catch (e: IOException) {
-                host.failed(e.message)
+                host.failed(e)
             } catch (e: JSONException) {
-                host.failed(e.message)
+                host.failed(e)
             }
         }
     }
@@ -151,9 +152,9 @@ internal class PlaylistEntryEditor(
             host.show(playlistId, latest)
             host.changedElsewhere(playlistId)
         } catch (e: IOException) {
-            host.failed(e.message)
+            host.failed(e)
         } catch (e: JSONException) {
-            host.failed(e.message)
+            host.failed(e)
         }
     }
 }

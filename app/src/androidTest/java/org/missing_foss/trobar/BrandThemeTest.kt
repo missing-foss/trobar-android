@@ -7,7 +7,8 @@
 // and the single-colour marks keep their holes; the syncing star turns
 // only while the system lets things animate, in the full and the small mark;
 // below 24 dp the small mark, without pommels, replaces the full one;
-// and the success and error badges take each theme's colours.
+// the success and error badges take each theme's colours; and a light
+// theme's bars take the page's colour, a dark one's Material's own.
 
 package org.missing_foss.trobar
 
@@ -15,9 +16,17 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.height
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarDefaults
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -30,7 +39,6 @@ import androidx.compose.ui.graphics.vector.VectorGroup
 import androidx.compose.ui.graphics.vector.VectorPath
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.captureToImage
-import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -52,7 +60,7 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class BrandThemeTest {
     @get:Rule
-    val compose = createComposeRule()
+    val compose = composeRule()
 
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private val context = instrumentation.targetContext
@@ -284,6 +292,58 @@ class BrandThemeTest {
             assertColour("${brand.key} success", brand.dot, at(MarkState.SUCCESS, 172, 168))
             assertColour("${brand.key} error", brand.text, at(MarkState.ERROR, 172, 168))
         }
+    }
+
+    @Test
+    fun aLightThemesBarsTakeThePageColourAndTheBottomOneAStepDeeper() {
+        // Light brand themes: the top bar is the page, the bottom bar its
+        // surfaceVariant, not the white surface the cards use. Dark themes
+        // keep Material's own bar colours, read from the same theme.
+        val expected = mutableMapOf<String, Pair<Color, Color>>()
+        val surfaces = mutableMapOf<String, Color>()
+        compose.setContent {
+            Row {
+                BrandTheme.entries.forEach { brand ->
+                    listOf(false, true).forEach { dark ->
+                        val tag = "${brand.key}-${if (dark) "dark" else "light"}"
+                        TrobarTheme(brand = brand, darkTheme = dark) {
+                            val scheme = MaterialTheme.colorScheme
+                            surfaces[tag] = scheme.surface
+                            expected[tag] = if (brand.darkOnly || dark) {
+                                TopAppBarDefaults.topAppBarColors().containerColor to NavigationBarDefaults.containerColor
+                            } else {
+                                scheme.background to scheme.surfaceVariant
+                            }
+                            Bars(tag, Modifier.weight(1f))
+                        }
+                    }
+                }
+            }
+        }
+        compose.waitForIdle()
+        expected.forEach { (tag, colours) ->
+            assertColour("$tag top bar", colours.first, barPixel("$tag-top"))
+            assertColour("$tag bottom bar", colours.second, barPixel("$tag-bottom"))
+        }
+        BrandTheme.entries.filter { !it.darkOnly }.forEach { brand ->
+            val tag = "${brand.key}-light"
+            assertTrue("$tag: the page differs from the cards' surface", distance(surfaces.getValue(tag), barPixel("$tag-top")) > COLOUR_TOLERANCE)
+        }
+    }
+
+    @OptIn(ExperimentalMaterial3Api::class)
+    @Composable
+    private fun Bars(tag: String, modifier: Modifier) {
+        Column(modifier) {
+            TopAppBar(colors = trobarTopAppBarColors(), title = { Text("") }, modifier = Modifier.testTag("$tag-top"), windowInsets = WindowInsets(0))
+            NavigationBar(containerColor = trobarNavigationBarColor(), modifier = Modifier.height(24.dp).testTag("$tag-bottom"), windowInsets = WindowInsets(0)) {}
+        }
+    }
+
+    /** A corner of the bar, clear of anything drawn on it. */
+    private fun barPixel(tag: String): Int {
+        val b = compose.onNodeWithTag(tag).captureToImage().asAndroidBitmap()
+        return b.getPixel(2, 2)
     }
 
     @Test

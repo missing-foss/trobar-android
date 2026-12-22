@@ -39,8 +39,8 @@ import androidx.compose.ui.unit.dp
 // and ask Lidarr for the missing albums. As the browser has them, kept to a
 // plain list, a confirm and two switches.
 
-/** Shared with the household, or private, as a switch with the browser's
- * words. Making it private asks first, which the browser's toggle does not:
+/** Shared with the household, or private, as a switch under one fixed
+ * label. Making it private asks first, which the browser's toggle does not:
  * the server deletes every other member's selection of it -- an admin's
  * excepted -- and their devices remove its tracks at their next sync. */
 @Composable
@@ -53,8 +53,11 @@ internal fun Sharing(p: AppPlaylist, busy: Boolean, onToggle: () -> Unit) {
             },
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            val label = stringResource(if (p.shared) R.string.sharing_shared else R.string.sharing_private)
-            LabelWithInfo(label, stringResource(if (p.shared) R.string.sharing_shared_hint else R.string.sharing_private_hint), Modifier.weight(1f))
+            // The label stays the same in both positions: one that named the
+            // current state could be read as what the switch would do. The
+            // hint behind it says what the current position means.
+            val hint = stringResource(if (p.shared) R.string.sharing_shared_hint else R.string.sharing_private_hint)
+            LabelWithInfo(stringResource(R.string.sharing_label), hint, Modifier.weight(1f))
             Switch(checked = p.shared, onCheckedChange = null, enabled = !busy)
         }
     }

@@ -16,6 +16,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 
 /** The playlists with the most left to sync to the header's device. A tap
@@ -49,7 +50,7 @@ object PlaylistsWidget : Widget {
                         stageLabel, onOpen = { actions.links.onOpenPlaylist(p.id) }, onStage = { from -> actions.links.onStagePlaylist(p.id, from) },
                     ),
                 ) {
-                    Text(p.title, style = MaterialTheme.typography.bodyLarge, maxLines = 1)
+                    Text(p.title, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     LinearProgressIndicator(
                         progress = { p.availability },
                         modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),

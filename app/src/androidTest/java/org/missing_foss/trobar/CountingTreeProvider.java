@@ -16,6 +16,11 @@
 //  - That process is not the app's, where the test code runs, and has its own
 //    uid: the tree lives in this package's own cache directory, and the test
 //    reaches it, and the query count, only through call().
+//
+// Every path it is handed, a document id, a test:add path or a new display
+// name, is checked to stay inside the tree before any file is touched, and
+// refused with a SecurityException otherwise: the provider is exported, so
+// another app on a device with the test APK installed can call it too.
 
 package org.missing_foss.trobar;
 
@@ -74,7 +79,27 @@ public class CountingTreeProvider extends ContentProvider {
     }
 
     private File fileOf(String documentId) {
-        return ROOT_ID.equals(documentId) ? base : new File(base, documentId.substring(ROOT_ID.length() + 1));
+        if (ROOT_ID.equals(documentId)) return base;
+        if (documentId == null || !documentId.startsWith(ROOT_ID + "/")) {
+            throw new SecurityException("not a document of this tree: " + documentId);
+        }
+        return inside(new File(base, documentId.substring(ROOT_ID.length() + 1)));
+    }
+
+    /** {@code f} itself, once its canonical path is the tree's or under it. The
+     * check compares canonical paths, so "..", "." and symbolic links are
+     * resolved before it; the file returned is the one given, because idOf
+     * works on absolute paths, and the cache directory's absolute and
+     * canonical paths can differ. */
+    private File inside(File f) {
+        try {
+            String tree = base.getCanonicalPath();
+            String path = f.getCanonicalPath();
+            if (path.equals(tree) || path.startsWith(tree + File.separator)) return f;
+        } catch (IOException e) {
+            throw new SecurityException("cannot resolve " + f, e);
+        }
+        throw new SecurityException("outside the tree: " + f);
     }
 
     private String idOf(File file) {
@@ -156,7 +181,7 @@ public class CountingTreeProvider extends ContentProvider {
                 out.putInt("queries", queries.get());
                 return out;
             case TEST_ADD: {
-                File f = new File(base, arg);
+                File f = inside(new File(base, arg));
                 f.getParentFile().mkdirs();
                 try (FileOutputStream s = new FileOutputStream(f)) {
                     s.write(new byte[extras.getInt("size")]);
@@ -173,7 +198,7 @@ public class CountingTreeProvider extends ContentProvider {
         File f = fileOf(documentIdOf(uri));
         switch (method) {
             case METHOD_CREATE: {
-                File child = new File(f, extras.getString(Document.COLUMN_DISPLAY_NAME));
+                File child = inside(new File(f, extras.getString(Document.COLUMN_DISPLAY_NAME)));
                 try {
                     if (Document.MIME_TYPE_DIR.equals(extras.getString(Document.COLUMN_MIME_TYPE))) child.mkdirs();
                     else child.createNewFile();
@@ -184,7 +209,7 @@ public class CountingTreeProvider extends ContentProvider {
                 return out;
             }
             case METHOD_RENAME: {
-                File target = new File(f.getParentFile(), extras.getString(Document.COLUMN_DISPLAY_NAME));
+                File target = inside(new File(f.getParentFile(), extras.getString(Document.COLUMN_DISPLAY_NAME)));
                 f.renameTo(target);
                 out.putParcelable(EXTRA_URI, DocumentsContract.buildDocumentUriUsingTree(uri, idOf(target)));
                 return out;

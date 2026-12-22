@@ -10,6 +10,14 @@ plugins {
     id("com.android.library")
 }
 
+// Upstream's coordinates, so the app's SBOM names this module for what it is
+// rather than `unspecified`. The version is read from UPSTREAM.md, the one
+// place it is kept; a build fails if that line is missing.
+group = "org.woheller69"
+version = Regex("""^- \*\*Version:\*\* (\S+),""", RegexOption.MULTILINE)
+    .find(file("UPSTREAM.md").readText())?.groupValues?.get(1)
+    ?: throw GradleException("freedroidwarn/UPSTREAM.md has no '- **Version:** X,' line")
+
 android {
     namespace = "org.woheller69.freeDroidWarn"
     compileSdk = 37

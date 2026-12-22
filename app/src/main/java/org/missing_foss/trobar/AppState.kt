@@ -38,6 +38,8 @@ data class SharedState(
     val libraryTarget: LibraryTarget? = null,
     /** The playlist another tab asked the Playlists tab to open, until it has. */
     val playlistTarget: Long? = null,
+    /** [playlistTarget] came from Home: back from it returns there. */
+    val playlistTargetFromHome: Boolean = false,
     /** Goes up each time this phone's selections change from the app: a send
      * to it, or a removal from it. Home reads its album grids again then. */
     val thisPhoneSelections: Int = 0,
@@ -52,8 +54,10 @@ data class SharedState(
     val staging: StagingContext get() = StagingContext(thisDeviceId, basket.orEmpty(), destination)
 }
 
-/** An artist page for the Library to open, with [album] scrolled to if set. */
-data class LibraryTarget(val artist: String, val album: String? = null, val details: Boolean = false)
+/** An artist page for the Library to open, with [album] scrolled to if set.
+ * [fromHome]: Home asked, so back from what opens returns to Home in one
+ * step instead of walking through the Library. */
+data class LibraryTarget(val artist: String, val album: String? = null, val details: Boolean = false, val fromHome: Boolean = false)
 
 /** The one holder of [SharedState], held by the activity and created
  * once in the shell. Screens' view models read it and write through it: a
@@ -109,14 +113,14 @@ class AppState(
         loaded = true
         null
     } catch (e: IOException) {
-        e.message ?: e.toString()
+        requestFailure("reading the account", e, context::getString)
     } catch (e: JSONException) {
-        e.message ?: e.toString()
+        requestFailure("reading the account", e, context::getString)
     } catch (e: IllegalArgumentException) {
         // OkHttp's answer to a stored address it cannot build a request
         // from: the address is the user's, so this is an expected input
         // shown as a failure, never a crash.
-        e.message ?: e.toString()
+        requestFailure("reading the account", e, context::getString)
     }
 
     /** The widget preferences, read once and then held; throws on failure,
@@ -136,20 +140,24 @@ class AppState(
         _state.update { if (deviceId == it.thisDeviceId) it.copy(thisPhoneSelections = it.thisPhoneSelections + 1) else it }
     }
 
+    /** What a failed request says on screen ([requestFailureText]), never
+     * the exception's own text; the exception goes to the log. */
+    fun failure(what: String, e: Throwable): String = requestFailure(what, e, context::getString)
+
     /** Re-reads the basket alone; returns the failure, null when fine. */
     suspend fun reloadBasket(): String? = try {
         val items = withContext(Dispatchers.IO) { app.basket() }
         setBasket(items)
         null
     } catch (e: IOException) {
-        e.message ?: e.toString()
+        requestFailure("reading the basket", e, context::getString)
     } catch (e: JSONException) {
-        e.message ?: e.toString()
+        requestFailure("reading the basket", e, context::getString)
     } catch (e: IllegalArgumentException) {
         // OkHttp's answer to a stored address it cannot build a request
         // from: the address is the user's, so this is an expected input
         // shown as a failure, never a crash.
-        e.message ?: e.toString()
+        requestFailure("reading the basket", e, context::getString)
     }
 
     /** The basket as the server returned it after a write. */
@@ -168,11 +176,12 @@ class AppState(
     /** The Library has opened [SharedState.libraryTarget]. */
     fun libraryTargetOpened() = _state.update { it.copy(libraryTarget = null) }
 
-    /** Asks the Playlists tab to open this playlist next time it shows. */
-    fun openPlaylist(id: Long) = _state.update { it.copy(playlistTarget = id) }
+    /** Asks the Playlists tab to open this playlist next time it shows;
+     * [fromHome] as for [LibraryTarget.fromHome]. */
+    fun openPlaylist(id: Long, fromHome: Boolean = false) = _state.update { it.copy(playlistTarget = id, playlistTargetFromHome = fromHome) }
 
     /** The Playlists tab has opened [SharedState.playlistTarget]. */
-    fun playlistTargetOpened() = _state.update { it.copy(playlistTarget = null) }
+    fun playlistTargetOpened() = _state.update { it.copy(playlistTarget = null, playlistTargetFromHome = false) }
 
     /** The preferences as the server stored them after a write. */
     fun setWidgetPrefs(prefs: WidgetPrefs) = _state.update { it.copy(widgetPrefs = prefs) }

@@ -65,6 +65,13 @@ class SyncWorkerGuardsTest {
     }
 
     @Test
+    fun theEndOfTheCheckForDeletedFilesAlwaysGoesThrough() {
+        val t = ProgressThrottle(1_000)
+        assertTrue(t.due(0, 0, scanning = false, nowMs = 0, checking = true))
+        assertTrue("checking -> downloading", t.due(0, 10, scanning = false, nowMs = 10))
+    }
+
+    @Test
     fun theLastSyncIsStoredAsATimeAndShownWithItsYear(): Unit = runBlocking {
         val at = Calendar.getInstance().apply { set(2026, Calendar.OCTOBER, 16, 14, 5) }.timeInMillis
         Prefs.recordSyncResult(context, at, null)

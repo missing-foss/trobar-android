@@ -27,6 +27,9 @@ data class SubscriptionsUiState(
      * refuses, or null to say it the browser's way. */
     val addError: AddError? = null,
     val error: String? = null,
+    /** When the list shown was read from the server, while the server
+     * does not answer; null when it is the server's own answer. */
+    val offlineSince: Long? = null,
 )
 
 /** An add that did not go through: [message] is the server's reason when
@@ -38,7 +41,12 @@ data class AddError(val message: String?)
  * or shared from another app and handed in as [sharedUrl] -- refreshed and
  * removed. Each write answers with the subscription as the server holds it
  * afterwards, and the list is read again, so it is always the server's. */
-class SubscriptionsViewModel(private val api: AppApiPlaylistClient, sharedUrl: String?) : ViewModel() {
+class SubscriptionsViewModel(
+    private val api: AppApiPlaylistClient,
+    sharedUrl: String?,
+    /** A string resource's text, for what a failed request says. */
+    private val text: (Int) -> String,
+) : ViewModel() {
     private val _state = MutableStateFlow(SubscriptionsUiState(url = sharedUrl.orEmpty()))
     val state: StateFlow<SubscriptionsUiState> = _state
 
@@ -68,7 +76,7 @@ class SubscriptionsViewModel(private val api: AppApiPlaylistClient, sharedUrl: S
                 withContext(Dispatchers.IO) { api.subscribe(url) }
                 true
             } catch (e: IOException) {
-                _state.update { it.copy(addError = AddError(e.message)) }
+                _state.update { it.copy(addError = AddError(requestFailure("subscribing", e, text))) }
                 false
             } catch (e: JSONException) {
                 // An answer that is not the server's shape: said the browser's
@@ -97,9 +105,9 @@ class SubscriptionsViewModel(private val api: AppApiPlaylistClient, sharedUrl: S
                 withContext(Dispatchers.IO) { call() }
                 null
             } catch (e: IOException) {
-                e.message ?: e.toString()
+                requestFailure("changing a subscription", e, text)
             } catch (e: JSONException) {
-                e.message ?: e.toString()
+                requestFailure("changing a subscription", e, text)
             }
             failure = reread() ?: failure
             _state.update { it.copy(busy = false, error = failure ?: it.error) }
@@ -108,20 +116,24 @@ class SubscriptionsViewModel(private val api: AppApiPlaylistClient, sharedUrl: S
 
     /** Reads the list; returns the failure, null when fine. */
     private suspend fun reread(): String? = try {
-        val subs = withContext(Dispatchers.IO) { api.subscriptions() }
-        _state.update { it.copy(subscriptions = subs) }
+        val reads = OfflineReads()
+        val subs = withContext(Dispatchers.IO + reads.context()) { api.subscriptions() }
+        _state.update { it.copy(subscriptions = subs, offlineSince = reads.oldestCopy) }
         null
     } catch (e: IOException) {
-        e.message ?: e.toString()
+        requestFailure("reading the subscriptions", e, text)
     } catch (e: JSONException) {
-        e.message ?: e.toString()
+        requestFailure("reading the subscriptions", e, text)
     }
 
     companion object {
         private const val TAG = "Subscriptions"
 
         fun factory(context: Context, pairing: Prefs.Pairing, sharedUrl: String?): ViewModelProvider.Factory = viewModelFactory {
-            initializer { SubscriptionsViewModel(AppApiPlaylistClient(context.applicationContext, pairing.serverUrl, pairing.token), sharedUrl) }
+            initializer {
+                val app = context.applicationContext
+                SubscriptionsViewModel(AppApiPlaylistClient(app, pairing.serverUrl, pairing.token), sharedUrl, app::getString)
+            }
         }
     }
 }

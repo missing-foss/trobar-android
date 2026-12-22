@@ -27,7 +27,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.AppShortcut
+import androidx.compose.material.icons.filled.Router
 import androidx.compose.material.icons.filled.BatteryChargingFull
 import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.Dashboard
@@ -65,12 +67,14 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -82,6 +86,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import java.io.IOException
 import org.json.JSONException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -111,7 +116,35 @@ fun SettingsScreen(
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
+    // Android 17: the local-network permission, for a server on the local
+    // network only. Whether it is local needs DNS, so it's worked out off the
+    // main thread; the permission is read again on resume, like notifications.
+    val localNetworkAccess = LocalLocalNetworkAccess.current
+    var serverIsLocal by remember { mutableStateOf(false) }
+    var localNetworkAllowed by remember { mutableStateOf(localNetworkAccess.allowedNow(context)) }
+    LaunchedEffect(pairing.serverUrl) {
+        val host = Uri.parse(pairing.serverUrl).host.orEmpty()
+        serverIsLocal = localNetworkAccess.applies() && host.isNotEmpty() &&
+            withContext(Dispatchers.IO) { localNetworkAccess.hostIsLocal(host) }
+    }
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) localNetworkAllowed = localNetworkAccess.allowedNow(context)
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+    val localNetworkRefusal = rememberRefusalWatch()
+    val localNetworkLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        localNetworkAllowed = granted
+        if (localNetworkRefusal.refusedWithoutAsking(granted)) openAppSettings(context)
+    }
     var deviceInfo by remember { mutableStateOf<DeviceInfo?>(null) }
+    // When the device info shown was read from the server, while it does
+    // not answer; null when it is the server's own answer.
+    var infoOfflineSince by remember { mutableStateOf<Long?>(null) }
+    var infoReads by remember { mutableIntStateOf(0) }
+    val storedDeviceName by remember(context) { Prefs.deviceName(context) }.collectAsState(initial = null)
     var artistImagesWritable by remember { mutableStateOf(true) }
     var storageStats by remember { mutableStateOf<StorageStats?>(null) }
     var limitField by remember { mutableStateOf("") }
@@ -134,7 +167,7 @@ fun SettingsScreen(
     // keeps the tile read-only from then on.
     suspend fun revertArtistImages(previous: String?, e: Exception) {
         deviceInfo = deviceInfo?.copy(artistImages = previous)
-        snackbarHostState.showSnackbar(e.message ?: context.getString(R.string.save_failed_generic))
+        snackbarHostState.showSnackbar(requestFailure("saving artist images", e, context::getString))
     }
 
     fun saveArtistImages(value: String?) {
@@ -148,12 +181,14 @@ fun SettingsScreen(
                     api.getDeviceInfo()
                 }
                 deviceInfo = info
+                // Read back live: what is shown is the server's again.
+                infoOfflineSince = null
             } catch (e: ServerErrorException) {
                 deviceInfo = deviceInfo?.copy(artistImages = previous)
                 if (e.code == HTTP_NOT_FOUND) artistImagesWritable = false
                 snackbarHostState.showSnackbar(
                     if (e.code == HTTP_NOT_FOUND) context.getString(R.string.artist_images_needs_newer_server)
-                    else e.message ?: context.getString(R.string.save_failed_generic),
+                    else requestFailure("saving artist images", e, context::getString),
                 )
             } catch (e: IOException) {
                 revertArtistImages(previous, e)
@@ -177,7 +212,7 @@ fun SettingsScreen(
                 deviceInfo = deviceInfo?.copy(maxSizeBytes = bytes)
                 snackbarHostState.showSnackbar(context.getString(R.string.limit_saved))
             } catch (e: Exception) {
-                snackbarHostState.showSnackbar(e.message ?: context.getString(R.string.save_failed_generic))
+                snackbarHostState.showSnackbar(requestFailure("saving the limit", e, context::getString))
             }
             savingLimit = false
         }
@@ -198,15 +233,18 @@ fun SettingsScreen(
         }
     }
 
-    LaunchedEffect(pairing, treeUri) {
+    LaunchedEffect(pairing, treeUri, infoReads) {
+        val reads = OfflineReads()
         val info = try {
-            withContext(Dispatchers.IO) { ApiClient(context, pairing.serverUrl, pairing.token).getDeviceInfo() }
+            withContext(Dispatchers.IO + reads.context()) { ApiClient(context, pairing.serverUrl, pairing.token).getDeviceInfo() }
         } catch (ignored: Exception) { null }
         // Written on the composition's thread: under the Compose test
         // harness the effect dispatcher is unconfined, and this write, left
         // on the IO worker, was measured to go unobserved for a whole wait.
+        if (info != null) withContext(NonCancellable) { Prefs.setDeviceName(context, info.name) }
         withContext(Dispatchers.Main.immediate) {
             deviceInfo = info
+            infoOfflineSince = reads.oldestCopy
             limitField = info?.maxSizeBytes?.let { "%.1f".format(it / BYTES_PER_GB) } ?: ""
         }
         storageStats = withContext(Dispatchers.IO) { storageStatsForTree(context, Uri.parse(treeUri)) }
@@ -284,6 +322,7 @@ fun SettingsScreen(
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             TopAppBar(
+                colors = trobarTopAppBarColors(),
                 title = { Text(stringResource(R.string.settings_title)) },
                 // A tab in Full mode, with nothing to go back to; pushed in Simple mode.
                 navigationIcon = {
@@ -329,7 +368,12 @@ fun SettingsScreen(
                     Column {
                         Text(stringResource(R.string.this_device_label), style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.outline)
-                        Text(deviceInfo?.name ?: "…", style = MaterialTheme.typography.titleMedium)
+                        // Without the server: the name last read from it.
+                        Text(
+                            deviceInfo?.name ?: storedDeviceName ?: stringResource(R.string.device_name_unknown),
+                            style = MaterialTheme.typography.titleMedium,
+                            modifier = Modifier.testTag("this_device_name"),
+                        )
                     }
                 }
             }
@@ -341,7 +385,26 @@ fun SettingsScreen(
             syncStatus()
 
             deviceInfo?.let { info ->
-                ServerOwnedSettings(info, onArtistImages = if (artistImagesWritable) { value: String? -> saveArtistImages(value) } else null)
+                infoOfflineSince?.let { readAt -> OfflineLine(readAt, { infoReads++ }, "settings_offline") }
+                Column(
+                    Modifier.alpha(if (infoOfflineSince != null) OFFLINE_ALPHA else 1f),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    ServerOwnedSettings(info, onArtistImages = if (artistImagesWritable) { value: String? -> saveArtistImages(value) } else null)
+                }
+            }
+
+            // The server's notifications (#737)
+            SectionLabel(stringResource(R.string.server_notif_section))
+            ElevatedCard(modifier = Modifier.fillMaxWidth()) {
+                Box(Modifier.testTag("server_notifications_row")) {
+                    TileRow(
+                        Icons.Filled.Notifications,
+                        stringResource(R.string.server_notif_settings_title),
+                        serverNotificationsTileValue(),
+                        onClick = nav.onOpenServerNotifications,
+                    )
+                }
             }
 
             // Connexion section
@@ -358,6 +421,7 @@ fun SettingsScreen(
             ElevatedCard(modifier = Modifier.fillMaxWidth()) {
                 TileRow(Icons.Filled.FolderOpen, stringResource(R.string.folder_label), humanReadablePath(context, Uri.parse(treeUri)),
                     onClick = { folderLauncher.launch(null) })
+                OtherFilesSettings()
             }
 
             // What the device holds, whichever setting decides it.
@@ -388,10 +452,12 @@ fun SettingsScreen(
                             } catch (e: Exception) {
                                 deviceInfo = deviceInfo?.copy(sourceOfTruth = previous)
                                 snackbarHostState.showSnackbar(
-                                    e.message ?: context.getString(R.string.save_failed_generic))
+                                    requestFailure("saving the source of truth", e, context::getString))
                             }
                         }
                     },
+                    // The server's value: dimmed like the cards above while it is the copy's.
+                    modifier = Modifier.alpha(if (infoOfflineSince != null) OFFLINE_ALPHA else 1f),
                 )
                 HorizontalDivider(modifier = Modifier.padding(start = 54.dp))
                 ChoiceRow(
@@ -464,6 +530,23 @@ fun SettingsScreen(
                         else R.string.sync_notification_off_description),
                     onClick = { notificationAccess.openSettings(context) },
                 )
+                if (serverIsLocal) {
+                    HorizontalDivider(modifier = Modifier.padding(start = 54.dp))
+                    Box(Modifier.testTag("local_network_row")) { TileRow(
+                        icon = Icons.Filled.Router,
+                        label = stringResource(R.string.local_network_title),
+                        value = stringResource(
+                            if (localNetworkAllowed) R.string.local_network_allowed else R.string.local_network_not_allowed),
+                        description = stringResource(R.string.local_network_row_description),
+                        onClick = {
+                            if (localNetworkAllowed) {
+                                openAppSettings(context)
+                            } else {
+                                localNetworkRefusal.launch(localNetworkLauncher, LocalNetwork.PERMISSION)
+                            }
+                        },
+                    ) }
+                }
             }
 
             // #93: "when to sync" section — the network-mode row is telephony-
@@ -491,7 +574,7 @@ fun SettingsScreen(
                     },
                     selected = networkMode,
                     onSelect = { value ->
-                        scope.launch { Prefs.setNetworkMode(context, value); SyncWorker.schedulePeriodic(context) }
+                        scope.launch { Prefs.setNetworkMode(context, value); SyncWorker.networkSettingChanged(context) }
                     },
                 )
                 HorizontalDivider(modifier = Modifier.padding(start = 54.dp))
@@ -572,6 +655,18 @@ fun SettingsScreen(
                         // rows' labels aren't unique enough to disambiguate
                         // three switches on this screen otherwise.
                         modifier = Modifier.testTag("dynamic_color_switch"),
+                    )
+                }
+            }
+
+            SectionLabel(stringResource(R.string.section_scrobble))
+            ElevatedCard(modifier = Modifier.fillMaxWidth()) {
+                Box(Modifier.testTag("scrobble_row")) {
+                    TileRow(
+                        Icons.Filled.Apps,
+                        stringResource(R.string.scrobble_tile_label),
+                        scrobbleTileValue(),
+                        onClick = nav.onOpenScrobbling,
                     )
                 }
             }

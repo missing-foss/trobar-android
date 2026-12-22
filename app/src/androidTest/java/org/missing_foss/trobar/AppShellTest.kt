@@ -3,13 +3,20 @@
 // The navigation shell: Home, Library and Settings as tabs, Home as the
 // start and the place system back returns to, the basket pushed over a tab
 // with the tabs hidden, the sync's detail at the top of Settings, and the
-// server probe's outcome said on every tab, with the repair in Settings.
+// server probe's outcome said on every tab, with the repair in Settings;
+// on a light theme, the bars take the page's colour.
 package org.missing_foss.trobar
 
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.toArgb
+import androidx.activity.BackEventCompat
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.windowsizeclass.WindowWidthSizeClass
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -32,8 +39,8 @@ import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isSelectable
-import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -48,6 +55,8 @@ import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeRight
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import androidx.navigation.NavHostController
+import androidx.navigation.compose.rememberNavController
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import kotlinx.coroutines.flow.first
@@ -67,7 +76,7 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class AppShellTest {
     @get:Rule
-    val compose = createAndroidComposeRule<ComponentActivity>()
+    val compose = androidComposeRule<ComponentActivity>()
 
     private lateinit var server: MockWebServer
     private lateinit var appApi: FakeDashboardApi
@@ -116,24 +125,30 @@ class AppShellTest {
         server.shutdown()
     }
 
-    private fun setShell(serverUrl: String = server.url("/").toString(), widthDp: Int? = null, fontScale: Float? = null, sharedLink: String? = null) {
+    // The shell's NavController, handed in, so a test can walk the graph.
+    private lateinit var nav: NavHostController
+
+    private fun setShell(serverUrl: String = server.url("/").toString(), widthDp: Int? = null, fontScale: Float? = null, sharedLink: String? = null, wide: Boolean = false, localNetworkAsk: androidx.compose.runtime.MutableState<Boolean>? = null, lightBrand: BrandTheme? = null) {
         val pairing = Prefs.Pairing(serverUrl = serverUrl, token = "test-token")
         compose.setContent {
             val density = LocalDensity.current
             CompositionLocalProvider(
                 LocalDensity provides Density(density.density, fontScale ?: density.fontScale),
                 LocalManualSync provides ManualSync(start = { syncNowCalls++ }),
+                LocalWindowWidthSizeClass provides if (wide) WindowWidthSizeClass.Expanded else WindowWidthSizeClass.Compact,
             ) {
-                MaterialTheme {
+                ShellTheme(lightBrand) {
                     Box(if (widthDp != null) Modifier.requiredWidth(widthDp.dp) else Modifier) {
+                        val shellNav = rememberNavController()
+                        nav = shellNav
                         AppShell(
                             pairing = pairing,
                             treeUri = "content://test/tree",
-                            onServerUrlChanged = {},
-                            onFolderChanged = {},
-                            onUnpair = {},
-                            onReEnroll = {},
+                            host = HostActions({}, {}, {}, {}),
                             sharedLink = SharedLinkIn(sharedLink) {},
+                            localNetworkAsk = localNetworkAsk?.let { ask -> LocalNetworkAskIn(ask.value) { ask.value = false } }
+                                ?: LocalNetworkAskIn(false) {},
+                            nav = shellNav,
                         )
                     }
                 }
@@ -142,6 +157,12 @@ class AppShellTest {
     }
 
 
+    /** Material's plain theme, or [brand] in its light colours. */
+    @Composable
+    private fun ShellTheme(brand: BrandTheme?, content: @Composable () -> Unit) {
+        if (brand == null) MaterialTheme(content = content) else TrobarTheme(brand = brand, darkTheme = false, content = content)
+    }
+
     private fun pressBack() {
         compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
         compose.waitForIdle()
@@ -149,6 +170,51 @@ class AppShellTest {
 
     // Tabs are icons alone; each is found by its name, as a screen reader reads it.
     private fun tab(name: String) = compose.onNode(hasContentDescription(name) and isSelectable())
+
+    @Test
+    fun withoutTheLocalNetworkPermissionTheBannerShowsOnceOnEachTabWithinTheMargins() {
+        // Android 17's own check, not a fake: a server at a private address
+        // and the permission not granted (as on a fresh install).
+        org.junit.Assume.assumeTrue("Android 17 only", LocalNetwork.applies())
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        org.junit.Assume.assumeTrue("permission already granted", LocalNetwork.mustAsk(context, "10.0.2.2", local = true))
+        setShell(serverUrl = "http://10.0.2.2:25099/")
+        val banners = { compose.onAllNodesWithTag("local_network_banner").fetchSemanticsNodes() }
+        compose.waitUntil(timeoutMillis = UI_WAIT_MS) { banners().isNotEmpty() }
+        assertEquals("on Home", 1, banners().size)
+        val inset = with(compose.density) { compose.onNodeWithTag("local_network_banner").getUnclippedBoundsInRoot().left.toPx() }
+        assertEquals("the cards' margin", with(compose.density) { 16.dp.toPx() }, inset, 1f)
+        tab("Settings").performClick()
+        compose.waitUntil(timeoutMillis = UI_WAIT_MS) { tab("Settings").fetchSemanticsNode().config.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.Selected) == true }
+        compose.waitForIdle()
+        assertEquals("on Settings", 1, banners().size)
+    }
+
+    @Test
+    fun theLocalNetworkNotificationsTapBringsHomeWithItsBannerToTheFront() {
+        // On Settings the banner is among the cards, possibly scrolled away;
+        // Home has it above the bottom bar.
+        val ask = androidx.compose.runtime.mutableStateOf(false)
+        setShell(localNetworkAsk = ask)
+        compose.waitUntil(timeoutMillis = UI_WAIT_MS) { compose.onAllNodes(hasContentDescription("Settings") and isSelectable()).fetchSemanticsNodes().isNotEmpty() }
+        tab("Settings").performClick()
+        compose.waitUntil(timeoutMillis = UI_WAIT_MS) { nav.currentDestination?.route == Routes.SETTINGS }
+        compose.runOnIdle { ask.value = true }
+        compose.waitUntil(timeoutMillis = UI_WAIT_MS) { nav.currentDestination?.route == Routes.HOME }
+        compose.waitUntil(timeoutMillis = UI_WAIT_MS) { !ask.value }
+    }
+
+    @Test
+    fun onALightThemeTheBarsTakeThePageColourNotTheCardsWhite() {
+        val brand = BrandTheme.GARRIGA
+        val scheme = brandColorScheme(brand, dark = false)
+        setShell(lightBrand = brand)
+        compose.waitUntil(timeoutMillis = UI_WAIT_MS) { compose.onAllNodesWithTag("home_top_bar").fetchSemanticsNodes().isNotEmpty() }
+        compose.waitForIdle()
+        fun corner(tag: String): Int = compose.onNodeWithTag(tag).captureToImage().asAndroidBitmap().getPixel(2, 2)
+        assertEquals("the top bar is the page", scheme.background.toArgb(), corner("home_top_bar"))
+        assertEquals("the tab bar is a step deeper", scheme.surfaceVariant.toArgb(), corner("tab_bar"))
+    }
 
     @Test
     fun theFourTabsFitTheNarrowestPhoneAtTheLargestFontScale() {
@@ -234,12 +300,185 @@ class AppShellTest {
         tab("Library").performClick()
         compose.waitForText("Search artists and albums") // the library, empty: its search field is the first thing there
         tab("Settings").performClick()
-        compose.waitForText("Sync now")
+        compose.waitUntil(timeoutMillis = UI_WAIT_MS) { compose.onAllNodesWithTag("sync_status_card").fetchSemanticsNodes().isNotEmpty() }
 
         // Two tabs visited, one back press: Home underneath, not Library.
         pressBack()
         compose.waitForText("1 hour of music")
         tab("Home").assertIsSelected()
+    }
+
+    /**
+     * Back from any tab is a tab change to Home, not a pop of a stacked page:
+     * during a predictive back gesture nothing of Home is drawn under the tab
+     * (the NavHost's own pop would draw it there, the tab shrinking into a
+     * card over it), and the finished gesture lands on Home.
+     */
+    @Test
+    fun aBackGestureOnATabDrawsNothingUnderItAndEndsOnHome() {
+        appApiLevel = 2 // the Playlists tab's level
+        setShell()
+        compose.waitForText("1 hour of music")
+        val home = { compose.onAllNodesWithText("1 hour of music").fetchSemanticsNodes().size }
+        for (name in listOf("Library", "Playlists", "Settings")) {
+            tab(name).performClick()
+            awaitSelected(name)
+            compose.waitUntil(timeoutMillis = UI_WAIT_MS) { home() == 0 } // Home has left
+            compose.activityRule.scenario.onActivity {
+                it.onBackPressedDispatcher.dispatchOnBackStarted(BackEventCompat(0f, 800f, 0f, BackEventCompat.EDGE_LEFT))
+                it.onBackPressedDispatcher.dispatchOnBackProgressed(BackEventCompat(400f, 800f, 0.5f, BackEventCompat.EDGE_LEFT))
+            }
+            compose.waitForIdle()
+            assertEquals("Home drawn under $name mid-gesture", 0, home())
+            compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+            compose.waitForText("1 hour of music")
+            awaitSelected("Home")
+        }
+    }
+
+    /**
+     * Every destination but Home, tabs and pushed pages alike, each pushed
+     * over Home: during a predictive back gesture nothing of Home is drawn
+     * (the NavHost's own pop would draw it under the page shrinking into a
+     * card), and the finished gesture lands on Home. The routes come from the
+     * graph itself, so a destination added without its back handler fails
+     * here. (The NavController's visible entries don't show the card: they
+     * stay at one during the gesture either way, so Home's own text is the
+     * measure, as in the test above.)
+     */
+    @Test
+    fun noDestinationDrawsTheCardOnABackGesture() {
+        appApiLevel = APP_API_SELECTIONS // every route's level
+        setShell()
+        compose.waitForText("1 hour of music")
+        val home = { compose.onAllNodesWithText("1 hour of music").fetchSemanticsNodes().size }
+        val routes = compose.runOnIdle { nav.graph.mapNotNull { it.route } }.filter { it != Routes.HOME }
+        assertTrue("the graph's routes: $routes", routes.containsAll(listOf(Routes.BASKET, Routes.LIBRARY, Routes.ABOUT)))
+        for (route in routes) {
+            val target = route.replace("{${Routes.SELECTIONS_DEVICE}}", "1").substringBefore("?")
+            compose.runOnIdle { nav.navigate(target) }
+            compose.waitUntil(timeoutMillis = UI_WAIT_MS) { nav.currentBackStackEntry?.destination?.route == route }
+            compose.waitUntil(timeoutMillis = UI_WAIT_MS) { home() == 0 } // Home has left
+            compose.activityRule.scenario.onActivity {
+                it.onBackPressedDispatcher.dispatchOnBackStarted(BackEventCompat(0f, 800f, 0f, BackEventCompat.EDGE_LEFT))
+                it.onBackPressedDispatcher.dispatchOnBackProgressed(BackEventCompat(400f, 800f, 0.5f, BackEventCompat.EDGE_LEFT))
+            }
+            compose.waitForIdle()
+            assertEquals("Home drawn under $route mid-gesture", 0, home())
+            compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+            compose.waitUntil(timeoutMillis = UI_WAIT_MS) { nav.currentBackStackEntry?.destination?.route == Routes.HOME }
+            compose.waitForText("1 hour of music")
+        }
+    }
+
+    /** A tab's own drill-down page still takes back first: back on an open
+     * artist closes it, on Library; only the next back goes Home. */
+    @Test
+    fun backOnAnOpenArtistClosesItBeforeLeavingTheTab() {
+        library.artist("Aphelion", Triple("Parallax", 2022, 9))
+        library.artist("Borealis", Triple("Dawn", 2020, 5))
+        setShell()
+        compose.waitForText("1 hour of music")
+        tab("Library").performClick()
+        compose.waitForText("Borealis")
+        compose.onNodeWithText("Aphelion").performClick()
+        compose.waitForText("Parallax")
+        pressBack()
+        compose.waitForText("Borealis") // the artist list again
+        tab("Library").assertIsSelected()
+        pressBack()
+        awaitSelected("Home")
+    }
+
+    /** An album opened from Home's grid opens on the Library tab, and one
+     * back returns to Home: not to its artist, then the list, then Home.
+     * The Library is left at its list, not on that artist. */
+    @Test
+    fun backFromAnAlbumOpenedOnHomeReturnsToHome() = albumFromHome(wide = false, arrow = false)
+
+    @Test
+    fun backFromAnAlbumOpenedOnHomeReturnsToHomeInAWideWindow() = albumFromHome(wide = true, arrow = false)
+
+    @Test
+    fun theTopBarsArrowOnAnAlbumOpenedOnHomeReturnsToHome() = albumFromHome(wide = false, arrow = true)
+
+    private fun albumFromHome(wide: Boolean, arrow: Boolean) {
+        appApi.recentlyReleased += Triple("Aphelion", "Parallax", "recent")
+        // Only the library widget and the grid, so the grid is on screen, not below the fold.
+        appApi.disabled = mutableListOf("devices", "suggestions", "recently_added", "most_played")
+        library.artist("Aphelion", Triple("Parallax", 2022, 9))
+        library.artist("Borealis", Triple("Dawn", 2020, 5))
+        setShell(widthDp = if (wide) WIDE_WINDOW_DP else null, wide = wide)
+        compose.waitForText("Parallax")
+        compose.onNode(hasText("Parallax") and hasAnyAncestor(hasTestTag("grid-recently_released"))).performClick()
+        awaitSelected("Library")
+        compose.waitUntil(timeoutMillis = UI_WAIT_MS) { compose.onAllNodesWithTag("album_details").fetchSemanticsNodes().isNotEmpty() }
+
+        if (arrow) compose.onNode(hasContentDescription("Back") and hasAnyAncestor(hasTestTag("library_top_bar"))).performClick() else pressBack()
+        awaitSelected("Home")
+        compose.waitForText("1 hour of music")
+
+        // The Library, entered again, is at its list: no album, no artist page.
+        tab("Library").performClick()
+        compose.waitForText("Borealis")
+        compose.onAllNodesWithTag("album_details").assertCountEquals(0)
+        compose.onAllNodesWithText("Sync entire artist").assertCountEquals(0)
+    }
+
+    /** The control: an album opened inside the Library still closes onto
+     * its artist, and Home's mark doesn't outlive what it opened. */
+    @Test
+    fun anAlbumOpenedInTheLibraryStillClosesOntoItsArtist() {
+        appApi.recentlyReleased += Triple("Aphelion", "Parallax", "recent")
+        appApi.disabled = mutableListOf("devices", "suggestions", "recently_added", "most_played")
+        library.artist("Aphelion", Triple("Parallax", 2022, 9), Triple("Umbra", 2019, 7))
+        setShell()
+        compose.waitForText("Parallax")
+        compose.onNode(hasText("Parallax") and hasAnyAncestor(hasTestTag("grid-recently_released"))).performClick()
+        compose.waitUntil(timeoutMillis = UI_WAIT_MS) { compose.onAllNodesWithTag("album_details").fetchSemanticsNodes().isNotEmpty() }
+        // Back to the artist the long way: through the Library tab's own pages.
+        tab("Settings").performClick()
+        tab("Library").performClick()
+        compose.waitUntil(timeoutMillis = UI_WAIT_MS) { compose.onAllNodesWithTag("album_details").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNode(hasContentDescription("Back") and hasAnyAncestor(hasTestTag("library_top_bar"))).performClick() // still from Home: to Home
+        awaitSelected("Home")
+        tab("Library").performClick()
+        compose.waitForText("Aphelion")
+        compose.onNodeWithText("Aphelion").performClick()
+        compose.waitForText("Umbra")
+        compose.onNodeWithText("Umbra").performClick()
+        compose.waitUntil(timeoutMillis = UI_WAIT_MS) { compose.onAllNodesWithTag("album_details").fetchSemanticsNodes().isNotEmpty() }
+        pressBack()
+        compose.waitForText("Sync entire artist") // the artist page, on the Library tab
+        tab("Library").assertIsSelected()
+    }
+
+    /** A row of Home's Playlists widget opens on the Playlists tab, and one
+     * back returns to Home, leaving the tab at its list. */
+    @Test
+    fun backFromAPlaylistOpenedOnHomeReturnsToHome() = playlistFromHome(wide = false)
+
+    @Test
+    fun backFromAPlaylistOpenedOnHomeReturnsToHomeInAWideWindow() = playlistFromHome(wide = true)
+
+    private fun playlistFromHome(wide: Boolean) {
+        appApiLevel = 2 // the Playlists tab's level
+        appApi.catalog = appApi.catalog + ("playlists" to false)
+        appApi.disabled = appApi.catalog.map { it.first }.filter { it != "playlists" }.toMutableList()
+        appApi.playlistsToSync += PlaylistToSync(7, "Road Trip", 10, 8, 3)
+        playlists.playlists += FakePlaylistApi.Playlist(7, "Road Trip", trackCount = 10, matchedCount = 8)
+        setShell(widthDp = if (wide) WIDE_WINDOW_DP else null, wide = wide)
+        compose.waitUntil(timeoutMillis = UI_WAIT_MS) { compose.onAllNodesWithTag("widget_playlist_7").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("widget_playlist_7").performClick()
+        awaitSelected("Playlists")
+        compose.waitUntil(timeoutMillis = UI_WAIT_MS) { compose.onAllNodesWithTag("playlist_summary").fetchSemanticsNodes().isNotEmpty() }
+
+        pressBack()
+        awaitSelected("Home")
+
+        tab("Playlists").performClick()
+        compose.waitUntil(timeoutMillis = UI_WAIT_MS) { compose.onAllNodesWithTag("playlist_list").fetchSemanticsNodes().isNotEmpty() }
+        compose.onAllNodesWithTag("playlist_summary").assertCountEquals(0)
     }
 
     /**
@@ -303,7 +542,10 @@ class AppShellTest {
         compose.waitForText("Aphelion")
         compose.onNodeWithText("Aphelion").performClick()
         compose.waitForText("Parallax")
-        compose.onNodeWithTag("album_list").performScrollToNode(hasTestTag("similar_artists"))
+        // The strip is read separately from the albums: wait until it is there to scroll to.
+        compose.waitUntil(timeoutMillis = UI_WAIT_MS) {
+            runCatching { compose.onNodeWithTag("album_list").performScrollToNode(hasTestTag("similar_artists")) }.isSuccess
+        }
         val strip = compose.onNodeWithTag("similar_artists")
         val firstBefore = compose.onNode(hasText("Nebula Drift") and hasAnyAncestor(hasTestTag("similar_artists"))).getUnclippedBoundsInRoot().left
         strip.performTouchInput { swipeLeft() }
@@ -411,8 +653,12 @@ class AppShellTest {
         setShell()
         compose.waitForText("1 hour of music")
         tab("Settings").performClick()
-        compose.waitForText("Sync now")
         compose.onNodeWithTag("sync_status_card").assertIsDisplayed()
+        // The card has its own Sync now, the basket's action.
+        compose.onAllNodesWithText("Sync now").assertCountEquals(1)
+        compose.onAllNodesWithText("in the basket", substring = true).assertCountEquals(0)
+        compose.onNodeWithTag("sync_now").performClick()
+        compose.waitUntil(UI_WAIT_MS) { syncNowCalls == 1 }
         compose.onNodeWithText("Last sync", substring = true).assertIsDisplayed()
         tab("Library").assertIsDisplayed() // still a tab: the bar stays
         compose.onAllNodesWithContentDescription("Back").assertCountEquals(0)
@@ -481,6 +727,12 @@ class AppShellTest {
 
     private fun basketBadge(count: Int) = hasContentDescription("Basket") and hasText(count.toString())
 
+    /** The widgets whose top is inside the dashboard list, top to bottom. */
+    private fun visibleWidgets(): List<String> {
+        val listTop = compose.onNodeWithTag("dashboard").fetchSemanticsNode().boundsInRoot.top
+        return widgetTops().filter { it.second >= listTop }.map { it.first }
+    }
+
     private fun widgetTops(): List<Pair<String, Float>> =
         compose.onAllNodes(hasTestTagStartingWith("widget-"))
             .fetchSemanticsNodes()
@@ -538,7 +790,7 @@ class AppShellTest {
         tab("Home").assertIsSelected()
         assertEquals(1, syncNowCalls)
         compose.onNodeWithText("Show").performClick()
-        compose.waitForText("Sync now")
+        compose.waitUntil(timeoutMillis = UI_WAIT_MS) { compose.onAllNodesWithTag("sync_status_card").fetchSemanticsNodes().isNotEmpty() }
         tab("Settings").assertIsSelected()
     }
 
@@ -564,12 +816,17 @@ class AppShellTest {
     }
 
     @Test
-    fun anOrderChangedInThePreferencesIsHomesOrderOnReturn() {
+    fun anOrderChangedInThePreferencesIsHomesOrderOnReturn() = orderChangedInThePreferencesIsHomesOrderOnReturn(wide = false)
+
+    @Test
+    fun anOrderChangedInThePreferencesIsHomesOrderOnReturnInAWideWindow() = orderChangedInThePreferencesIsHomesOrderOnReturn(wide = true)
+
+    private fun orderChangedInThePreferencesIsHomesOrderOnReturn(wide: Boolean) {
         // The reply to the order's PATCH comes late, so Home is back on
         // screen with the old order when the new one lands (#67). Without
         // the wait this was a race, and it failed whenever the reply lost.
         appApi.patchReplyDelayMs = PATCH_REPLY_DELAY_MS
-        setShell()
+        setShell(widthDp = if (wide) WIDE_WINDOW_DP else null, wide = wide)
         compose.waitForText("1 hour of music")
         val before = widgetTops().map { it.first }
         assertTrue("the control: at least two widgets to reorder, got $before", before.size >= 2)
@@ -582,8 +839,10 @@ class AppShellTest {
         compose.waitUntil(timeoutMillis = UI_WAIT_MS) { appApi.patches.size == patches + 1 }
         pressBack()
         compose.waitForText("1 hour of music")
-        // No restart, no refresh: Home draws the order the preferences wrote.
-        compose.waitUntil(timeoutMillis = UI_WAIT_MS) { widgetTops().map { it.first }.take(2) == listOf(before[1], before[0]) }
+        // No restart, no refresh, and still at the top: the new first card is
+        // the first one in sight. A card scrolled above the list can still be
+        // composed for a while, so only the cards inside the list count.
+        compose.waitUntil(timeoutMillis = UI_WAIT_MS) { visibleWidgets().take(2) == listOf(before[1], before[0]) }
     }
 
     private fun selector(device: String) = compose.onNodeWithContentDescription("Sync to $device")
@@ -637,6 +896,7 @@ class AppShellTest {
 
     private companion object {
         const val PATCH_REPLY_DELAY_MS = 1_500L
+        const val WIDE_WINDOW_DP = 840 // Expanded, and still one column of cards
         const val NARROWEST_PHONE_DP = 320 // the smallest width Android's compatibility definition allows a phone
         const val LARGEST_FONT_SCALE = 2f
         const val EDGE_CLEAR = 0.2f // the share of the width a test swipe keeps off each edge

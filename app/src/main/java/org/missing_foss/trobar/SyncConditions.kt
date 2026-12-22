@@ -7,6 +7,8 @@ import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import androidx.annotation.StringRes
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.work.NetworkType
+import androidx.work.WorkInfo
 import kotlinx.coroutines.flow.first
 
 /** Why a manual sync started now would wait rather than run, under the
@@ -30,6 +32,27 @@ object SyncConditions {
         )
     }
 
+    /** Why the waiting [manual] sync waits, checked against the network
+     * the work itself asks for: that is what Android holds it to, and it
+     * can differ from the setting (a sync enqueued before the setting
+     * changed and not updated). Null when the work is not waiting, or
+     * when its network is there; [reasonFor] is [blockingReason] under
+     * a setting, a seam for tests. */
+    @StringRes
+    fun waitingReason(manual: WorkInfo?, reasonFor: (String) -> Int?): Int? {
+        if (manual?.state != WorkInfo.State.ENQUEUED) return null
+        return reasonFor(modeFor(manual.constraints.requiredNetworkType))
+    }
+
+    /** The setting a network constraint stands for: the inverse of
+     * SyncWorker.networkTypeFor. A constraint no setting gives is read as
+     * "any network", so only being offline counts against it. */
+    fun modeFor(type: NetworkType): String = when (type) {
+        NetworkType.UNMETERED -> Prefs.NETWORK_WIFI_ONLY
+        NetworkType.NOT_ROAMING -> Prefs.NETWORK_WIFI_AND_MOBILE
+        else -> Prefs.NETWORK_ANY
+    }
+
     /** The rule alone, for tests: the constraint each setting maps to. */
     @StringRes
     fun blockingReason(mode: String, online: Boolean, unmetered: Boolean, roaming: Boolean): Int? = when {
@@ -46,6 +69,8 @@ object SyncConditions {
  * needs no network of its own. */
 class ManualSync(
     val start: suspend (Context) -> Unit = { SyncWorker.triggerManualSync(it) },
+    // Not now on the question about tracks deleted from the phone.
+    val startLeavingMissing: suspend (Context) -> Unit = { SyncWorker.triggerManualSync(it, leaveMissing = true) },
     val blockedBy: suspend (Context) -> Int? = { SyncConditions.blockingReason(it, Prefs.networkMode(it).first()) },
 )
 

@@ -69,11 +69,12 @@ class SyncUnauthorizedTest {
     }
 
     @Test
-    fun aServerErrorIsStillCouldNotReachAndNotFlagged() {
+    fun aServerErrorSaysTheServersOwnTextAndIsNotFlagged() {
         server.enqueue(MockResponse().setResponseCode(500).setBody("""{"error": "boom"}"""))
         val result = run()
         assertFalse(result.unauthorized)
-        assertEquals(context.getString(R.string.cannot_reach_server, "boom"), result.error)
+        // The server answered: its own text, not "couldn't reach".
+        assertEquals("boom", result.error)
     }
 
     @Test

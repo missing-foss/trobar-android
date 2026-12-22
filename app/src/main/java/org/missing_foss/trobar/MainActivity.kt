@@ -11,6 +11,8 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
 import androidx.core.content.pm.PackageInfoCompat
@@ -23,6 +25,7 @@ import androidx.compose.material3.windowsizeclass.calculateWindowSizeClass
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -40,6 +43,35 @@ class MainActivity : ComponentActivity() {
     // A link shared from another app, waiting for the paired app to take it.
     // Held here, not in the composition, so it survives the pairing screens.
     private var sharedLink by mutableStateOf<String?>(null)
+    // The local-network notification's tap, until the shell shows the banner.
+    private var localNetworkAsk by mutableStateOf(false)
+    // The dialog the notification's tap opens. A grant needs nothing here:
+    // onResume, which follows the dialog, starts the paused sync. Once
+    // Android stops showing the dialog (refused twice), it refuses without
+    // asking: open Trobar's page in Android's settings instead, as the
+    // banner's Allow does. A refusal given in the dialog is left at that.
+    private val localNetworkRefusal = RefusalWatch(lifecycle)
+    private val localNetworkPermission =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+            if (localNetworkRefusal.refusedWithoutAsking(granted)) openAppSettings(this)
+        }
+
+    /** The tap on the notification about tracks deleted from the phone:
+     * the shell opens the question (TakeMissingQuestion). */
+    private fun takeMissingTap(intent: Intent) {
+        if (!intent.getBooleanExtra(SyncWorker.EXTRA_ASK_MISSING, false)) return
+        intent.removeExtra(SyncWorker.EXTRA_ASK_MISSING)
+        lifecycleScope.launch { Prefs.setMissingQuestion(this@MainActivity, Prefs.MISSING_FROM_NOTIFICATION) }
+    }
+
+    private fun takeLocalNetworkTap(intent: Intent) {
+        if (!intent.getBooleanExtra(LocalNetworkPause.EXTRA_ASK, false)) return
+        intent.removeExtra(LocalNetworkPause.EXTRA_ASK)
+        localNetworkAsk = true
+        if (!LocalNetwork.granted(this)) {
+            localNetworkRefusal.launch(localNetworkPermission, LocalNetwork.PERMISSION)
+        }
+    }
 
     // Registered on the Activity, not in the folder picker's composition:
     // saving the folder replaces that screen while the prompt is still up.
@@ -69,11 +101,19 @@ class MainActivity : ComponentActivity() {
     @OptIn(ExperimentalMaterial3WindowSizeClassApi::class)
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        if (savedInstanceState == null) sharedLink = sharedLinkOf(intent)
+        if (savedInstanceState == null) {
+            sharedLink = sharedLinkOf(intent)
+            takeLocalNetworkTap(intent)
+            takeMissingTap(intent)
+        }
         // Upgrade any legacy plaintext token to Keystore-encrypted at rest.
         lifecycleScope.launch { Prefs.migrateTokenIfNeeded(this@MainActivity) }
         warnAboutCertifiedDevices()
         LauncherIcon.followSettingWhenAppLeaves(applicationContext)
+        // Edge to edge on every API level, as Android 15 enforces it from
+        // targetSdk 35: the screens pad for the bars themselves. The bars'
+        // icon colour follows the app's own theme below, not the system's.
+        enableEdgeToEdge()
         setContent {
             val dynamicColor by Prefs.useDynamicColor(this).collectAsState(initial = false)
             val windowSizeClass = calculateWindowSizeClass(this)
@@ -98,6 +138,17 @@ class MainActivity : ComponentActivity() {
             val brandKey by Prefs.brandTheme(this).collectAsState(initial = null)
             val brand = brandKey?.let { BrandTheme.of(it) } ?: return@setContent
             TrobarTheme(brand = brand, dynamicColor = dynamicColor) {
+                // Dark icons on a light theme, light ones on a dark theme
+                // (Nuèch, or a theme following a dark system).
+                val darkTheme = MaterialTheme.colorScheme.background.luminance() < 0.5f
+                LaunchedEffect(darkTheme) {
+                    val bars = if (darkTheme) {
+                        SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+                    } else {
+                        SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT)
+                    }
+                    enableEdgeToEdge(statusBarStyle = bars, navigationBarStyle = bars)
+                }
                 Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                     CompositionLocalProvider(
                         LocalWindowWidthSizeClass provides windowSizeClass.widthSizeClass,
@@ -113,6 +164,15 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         sharedLinkOf(intent)?.let { sharedLink = it }
+        takeLocalNetworkTap(intent)
+        takeMissingTap(intent)
+    }
+
+    // Allowed anywhere (the banner, the tap's dialog, Android's settings): a
+    // sync the permission paused starts now, not with the next periodic run.
+    override fun onResume() {
+        super.onResume()
+        lifecycleScope.launch { LocalNetworkPause.resumeIfAllowed(applicationContext) }
     }
 
     @Composable
@@ -168,26 +228,29 @@ class MainActivity : ComponentActivity() {
             else -> PairedApp(
                 pairing = (state as Prefs.PairingState.Paired).pairing,
                 treeUri = treeUri!!,
-                onServerUrlChanged = { url -> lifecycleScope.launch { Prefs.setServerUrl(this@MainActivity, url) } },
-                onFolderChanged = { newUri ->
-                    try {
-                        contentResolver.releasePersistableUriPermission(
-                            Uri.parse(treeUri),
+                host = HostActions(
+                    onServerUrlChanged = { url -> lifecycleScope.launch { Prefs.setServerUrl(this@MainActivity, url) } },
+                    onFolderChanged = { newUri ->
+                        try {
+                            contentResolver.releasePersistableUriPermission(
+                                Uri.parse(treeUri),
+                                Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
+                            )
+                        } catch (ignored: Exception) { /* already gone — fine */ }
+                        contentResolver.takePersistableUriPermission(
+                            newUri,
                             Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
                         )
-                    } catch (ignored: Exception) { /* already gone — fine */ }
-                    contentResolver.takePersistableUriPermission(
-                        newUri,
-                        Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
-                    )
-                    lifecycleScope.launch { Prefs.setTreeUri(this@MainActivity, newUri.toString()) }
-                },
-                onUnpair = { lifecycleScope.launch { SyncWorker.unpair(this@MainActivity) } },
-                // #34: Re-enroll on a persistent 401 — clear the (now-orphaned)
-                // pairing to return to pairing/enrollment; the local library +
-                // folder stay, which the recovery flow (part 3) builds on.
-                onReEnroll = { lifecycleScope.launch { SyncWorker.unpair(this@MainActivity) } },
+                        lifecycleScope.launch { Prefs.setTreeUri(this@MainActivity, newUri.toString()) }
+                    },
+                    onUnpair = { lifecycleScope.launch { SyncWorker.unpair(this@MainActivity) } },
+                    // #34: Re-enroll on a persistent 401 — clear the (now-orphaned)
+                    // pairing to return to pairing/enrollment; the local library +
+                    // folder stay, which the recovery flow (part 3) builds on.
+                    onReEnroll = { lifecycleScope.launch { SyncWorker.unpair(this@MainActivity) } },
+                ),
                 sharedLink = SharedLinkIn(sharedLink) { sharedLink = null },
+                localNetworkAsk = LocalNetworkAskIn(localNetworkAsk) { localNetworkAsk = false },
             )
         }
     }

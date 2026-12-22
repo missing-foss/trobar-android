@@ -9,6 +9,7 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
 import org.json.JSONArray
+import org.json.JSONException
 import org.json.JSONObject
 import java.io.IOException
 import java.util.concurrent.TimeUnit
@@ -16,11 +17,22 @@ import java.util.concurrent.TimeUnit
 /** [estimatedSize] is what the server expects the track to take here: a
  * transcoded file's size isn't known until it's written. Null from a
  * server too old to send it. */
+/** [replaces]: the file this device already holds the track under, by
+ * another name (a format change); once the new file is written, that one is
+ * no longer Trobar's, and the person is asked about it. */
+/** [album] and [albumArtist]: the album as the library names it, sent for a
+ * track already on the device; its folder can't name it (a « : » in a title
+ * is a « - » on the device). Null from a server too old to send them. */
 data class TrackRef(val trackId: Long, val relativePath: String, val size: Long,
-                    val transcode: Boolean = false, val estimatedSize: Long? = null)
+                    val transcode: Boolean = false, val estimatedSize: Long? = null,
+                    val replaces: String? = null,
+                    val album: String? = null, val albumArtist: String? = null)
 data class TrackDeleteRef(val trackId: Long, val relativePath: String)
+/** [gone]: tracks this device holds whose files left the server's library.
+ * The server never asks to delete them; the person keeps or deletes them
+ * here. They are also in [downloaded]. Empty from a server too old to send it. */
 data class Changes(val toDownload: List<TrackRef>, val toDelete: List<TrackDeleteRef>, val downloaded: List<TrackRef>,
-                   val playlists: List<PlaylistRef> = emptyList())
+                   val playlists: List<PlaylistRef> = emptyList(), val gone: List<TrackDeleteRef> = emptyList())
 /** a server-generated.m3u8 for one playlist assigned to this device. */
 data class PlaylistRef(val name: String, val filename: String, val content: String)
 
@@ -79,6 +91,8 @@ class ApiClient(context: Context, private val serverUrl: String, private val tok
     // The app's one client (TrobarHttp): timeouts live there now, and the
     // image loader shares its pool.
     private val client = TrobarHttp.client
+    // The device API's own answers the screens may show offline (Settings).
+    private val answers = OfflineAnswers(appContext, serverUrl, token)
 
     private fun baseUrl() = serverUrl.trimEnd('/')
 
@@ -104,18 +118,36 @@ class ApiClient(context: Context, private val serverUrl: String, private val tok
      * limit), as set in the web UI's Profil > Appareils list — the app
      * never stores this itself, only the server URL + token from pairing. */
     fun getDeviceInfo(): DeviceInfo {
-        val req = authed("${baseUrl()}/api/device/info").build()
-        client.newCall(req).execute().use { resp ->
-            requireSuccess(resp, "info")
-            val json = JSONObject(resp.body?.string() ?: "{}")
-            val max = if (json.isNull("max_size_bytes")) null else json.optLong("max_size_bytes")
-            val artistImages = if (json.isNull("artist_images")) null else json.optString("artist_images")
-            return DeviceInfo(json.optString("name", "?"), max, json.optString("device_type", "phone"),
-                              artistImages, json.optString("source_of_truth", "server"),
-                              appApi = (json.opt("app_api") as? Number)?.toInt() ?: 0,
-                              icon = if (json.isNull("icon")) null else json.optString("icon"),
-                              transcodeFormat = if (json.isNull("transcode_format")) null else json.optString("transcode_format"))
+        val url = "${baseUrl()}/api/device/info"
+        val key = url + "\n" + currentLanguageTag()
+        // As AppApiHttp.get: a copy is served only inside an OfflineReads
+        // context, and only when the server could not be reached at all; a
+        // refused token or a server error says so as it always did.
+        val resp = try {
+            client.newCall(authed(url).build()).execute()
+        } catch (e: IOException) {
+            val reads = OfflineReads.current()
+            val saved = reads?.let { answers.read(key) } ?: throw e
+            reads.served(saved.readAt)
+            return parseDeviceInfo(saved.body)
         }
+        val body = resp.use {
+            requireSuccess(it, "info")
+            it.body?.string() ?: "{}"
+        }
+        answers.write(key, body, System.currentTimeMillis())
+        return parseDeviceInfo(body)
+    }
+
+    private fun parseDeviceInfo(body: String): DeviceInfo {
+        val json = JSONObject(body)
+        val max = if (json.isNull("max_size_bytes")) null else json.optLong("max_size_bytes")
+        val artistImages = if (json.isNull("artist_images")) null else json.optString("artist_images")
+        return DeviceInfo(json.optString("name", "?"), max, json.optString("device_type", "phone"),
+                          artistImages, json.optString("source_of_truth", "server"),
+                          appApi = (json.opt("app_api") as? Number)?.toInt() ?: 0,
+                          icon = if (json.isNull("icon")) null else json.optString("icon"),
+                          transcodeFormat = if (json.isNull("transcode_format")) null else json.optString("transcode_format"))
     }
 
     /** #63: 'device' stops the server pruning this device's tracks (survives a
@@ -192,6 +224,30 @@ class ApiClient(context: Context, private val serverUrl: String, private val tok
         client.newCall(req).execute().use { resp -> requireSuccess(resp, "storage") }
     }
 
+    /** Plays of music other apps played, by their metadata (App API
+     * level 8, PlaysWire's limits). The server keeps them only if the
+     * owner keeps a play history, ignores one it already has, and forwards
+     * them to the services the owner chose. Returns how many it stored. */
+    fun postPlays(plays: List<OtherAppPlay>): Int {
+        val items = JSONArray()
+        for (p in plays) items.put(PlaysWire.toJson(p))
+        val body = JSONObject().put("plays", items).toString().toRequestBody("application/json".toMediaType())
+        val req = authed("${baseUrl()}/api/device/plays").post(body).build()
+        client.newCall(req).execute().use { resp ->
+            if (resp.code == HTTP_BAD_REQUEST) refusedPlays(resp)?.let { throw PlaysRefusedException(it) }
+            requireSuccess(resp, "plays")
+            // A 200 that isn't the server's reply (a captive portal's page,
+            // say) means the plays never arrived: fail, so they stay queued.
+            val reply = try {
+                JSONObject(resp.body?.string().orEmpty())
+            } catch (e: JSONException) {
+                throw IOException("plays: not the server's reply", e)
+            }
+            if (!reply.has("enabled")) throw IOException("plays: not the server's reply")
+            return reply.optInt("stored")
+        }
+    }
+
     /** One sync finished with no error: the server only counts it, for the
      * thank-you card administrators see in the web UI. A server older than
      * this call answers 404, which the caller ignores. */
@@ -228,6 +284,7 @@ class ApiClient(context: Context, private val serverUrl: String, private val tok
                 toDelete = parseDeleteRefs(body.optJSONArray("to_delete")),
                 downloaded = parseTrackRefs(body.optJSONArray("downloaded")),
                 playlists = playlists,
+                gone = parseDeleteRefs(body.optJSONArray("gone")),
             )
         }
     }
@@ -294,6 +351,14 @@ class ApiClient(context: Context, private val serverUrl: String, private val tok
         client.newCall(req).execute().use { resp -> requireSuccess(resp, "missing-tracks") }
     }
 
+    /** Keep these tracks no longer on the server as this device's own files:
+     * the server forgets them, so they are never synced or deleted again. */
+    fun keepGone(trackIds: List<Long>) {
+        val body = JSONObject().put("keep", JSONArray(trackIds)).toString().toRequestBody("application/json".toMediaType())
+        val req = authed("${baseUrl()}/api/device/gone").post(body).build()
+        client.newCall(req).execute().use { resp -> requireSuccess(resp, "gone") }
+    }
+
     private fun parseTrackRefs(arr: JSONArray?): List<TrackRef> {
         val out = mutableListOf<TrackRef>()
         if (arr == null) return out
@@ -301,7 +366,9 @@ class ApiClient(context: Context, private val serverUrl: String, private val tok
             val o = arr.getJSONObject(i)
             out.add(TrackRef(o.getLong("track_id"), o.getString("relative_path"), o.getLong("size"),
                              o.optBoolean("transcode", false),
-                             if (o.has("estimated_size")) o.getLong("estimated_size") else null))
+                             if (o.has("estimated_size")) o.getLong("estimated_size") else null,
+                             if (o.isNull("replaces")) null else o.getString("replaces"),
+                             o.stringOrNull("album"), o.stringOrNull("album_artist")))
         }
         return out
     }
@@ -326,7 +393,8 @@ class ApiClient(context: Context, private val serverUrl: String, private val tok
             val message = responseErrorMessage(resp, appContext.getString(R.string.api_error_file, trackId, resp.code))
             resp.close()
             if (resp.code == HTTP_RANGE_NOT_SATISFIABLE) throw RangeNotSatisfiableException(message)
-            throw IOException(message)
+            // With its code: a 404 is a track no longer on the server, not a failure.
+            throw ServerErrorException(message, resp.code)
         }
         return resp
     }
@@ -414,8 +482,10 @@ fun redeemEnrollment(
             val serverMsg = try {
                 text?.let { JSONObject(it).optString("error") }?.takeIf { it.isNotBlank() }
             } catch (ignored: Exception) { null }
-            throw IOException(serverMsg
-                ?: context.getString(R.string.api_error_generic, "enroll", resp.code))
+            // An answer: the screen shows the server's own text (requestFailureText).
+            throw ServerErrorException(
+                serverMsg ?: context.getString(R.string.api_error_generic, "enroll", resp.code), resp.code,
+            )
         }
         val obj = JSONObject(text ?: "{}")
         return EnrollmentResult(obj.getLong("id"), obj.optString("name", name), obj.getString("token"))
@@ -426,6 +496,19 @@ private const val ENROLL_TIMEOUT_SECONDS = 30L
 
 
 private const val HTTP_UNAUTHORIZED = 401
+private const val HTTP_BAD_REQUEST = 400
+
+/** The server refused these plays: a 400 carrying its own JSON error. A 400
+ * from anything in between (a captive portal, a proxy) is not this: those
+ * plays never reached the server, so they must not be dropped. */
+class PlaysRefusedException(message: String) : IOException(message)
+
+/** The server's error message when a reply is its own JSON error, else null. */
+private fun refusedPlays(resp: Response): String? = try {
+    resp.peekBody(Long.MAX_VALUE).string().let { JSONObject(it).optString("error") }.takeIf { it.isNotBlank() }
+} catch (ignored: JSONException) {
+    null
+}
 internal const val HTTP_NOT_FOUND = 404
 
 /** The server returns {"error": "..."} on API failures (device_api_error_json

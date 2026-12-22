@@ -10,6 +10,7 @@ plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.plugin.compose")
     id("io.gitlab.arturbosch.detekt")
+    id("org.cyclonedx.bom")
 }
 
 // Every dependency the build resolves, transitive ones included, is pinned in
@@ -25,7 +26,10 @@ dependencyLocking {
 
 android {
     namespace = "org.missing_foss.trobar"
-    compileSdk = 37
+    // 37.1: Compose 1.13's libraries require it. targetSdk stays 37.
+    compileSdk {
+        version = release(37) { minorApiLevel = 1 }
+    }
 
     defaultConfig {
         // Renamed from the pre-Trobar applicationId — a new id, so
@@ -33,9 +37,9 @@ android {
         // auto-update and must be reinstalled + re-paired.
         applicationId = "org.missing_foss.trobar"
         minSdk = 26
-        targetSdk = 34
-        versionCode = 51
-        versionName = "2.16.0"
+        targetSdk = 37
+        versionCode = 52
+        versionName = "2.17.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner" // #61
     }
 
@@ -108,14 +112,57 @@ android {
         includeInBundle = false
     }
     lint {
-        // #52: EN/FR string parity is a build gate. A new string with no FR
-        // translation (MissingTranslation) — or a dangling FR whose EN was
-        // removed (ExtraTranslation) — fails the build. Scoped to just those
-        // two so `lintDebug` stays a fast, focused i18n check, not the full
-        // lint suite (the app's other lint findings aren't gated here).
-        checkOnly += listOf("MissingTranslation", "ExtraTranslation")
-        error += listOf("MissingTranslation", "ExtraTranslation")
+        // EN/FR string parity is a build gate. A new string with no FR
+        // translation (MissingTranslation), or a dangling FR whose EN was
+        // removed (ExtraTranslation), fails the build. So does a call to an API
+        // newer than minSdk (NewApi), which would crash only older phones.
+        // Scoped to those three so `lintDebug` stays fast and focused, not the
+        // full lint suite (the app's other lint findings aren't gated here).
+        checkOnly += listOf("MissingTranslation", "ExtraTranslation", "NewApi")
+        error += listOf("MissingTranslation", "ExtraTranslation", "NewApi")
         abortOnError = true
+    }
+}
+
+// The SBOM (releases.md): CycloneDX 1.7, the components of the release APK
+// and nothing else (its runtime classpath, not the build or test tooling),
+// named for the asset it describes. `./gradlew :app:cyclonedxDirectBom`
+// writes app/build/sbom/trobar-<version>.apk.cdx.json.
+tasks.named<org.cyclonedx.gradle.CyclonedxDirectTask>("cyclonedxDirectBom") {
+    val version = android.defaultConfig.versionName
+    includeConfigs.set(listOf("releaseRuntimeClasspath"))
+    schemaVersion.set(org.cyclonedx.Version.VERSION_17)
+    projectType.set(org.cyclonedx.model.Component.Type.APPLICATION)
+    componentName.set("trobar")
+    componentVersion.set(version)
+    jsonOutput.set(layout.buildDirectory.file("sbom/trobar-$version.apk.cdx.json"))
+    xmlOutput.unsetConvention()
+
+    // The vendored FreeDroidWarn is a project module, so the plugin lists it,
+    // but with no licence or source: its licence setting covers only the
+    // app's own entry. Both are filled in here from the module's UPSTREAM.md,
+    // the one place they are kept (releases.md, Vendored code). A missing
+    // line or entry fails the task, so no SBOM goes out without them.
+    val upstream = rootProject.file("freedroidwarn/UPSTREAM.md")
+    inputs.file(upstream)
+    val bomFile = jsonOutput
+    doLast {
+        val text = upstream.readText()
+        fun line(label: String, pattern: String) =
+            Regex("""^- \*\*$label:\*\* $pattern""", RegexOption.MULTILINE).find(text)?.groupValues?.get(1)
+                ?: throw GradleException("$upstream has no '- **$label:**' line")
+        val url = line("Upstream", """(https://\S+)""")
+        val licence = line("Licence", """([A-Za-z0-9.+-]+),""")
+        val file = bomFile.get().asFile
+        @Suppress("UNCHECKED_CAST")
+        val bom = groovy.json.JsonSlurper().parse(file) as MutableMap<String, Any?>
+        @Suppress("UNCHECKED_CAST")
+        val entry = (bom["components"] as List<MutableMap<String, Any?>>)
+            .singleOrNull { it["group"] == "org.woheller69" && it["name"] == "freedroidwarn" }
+            ?: throw GradleException("the SBOM has no single org.woheller69:freedroidwarn entry")
+        entry["licenses"] = listOf(mapOf("license" to mapOf("id" to licence)))
+        entry["externalReferences"] = listOf(mapOf("type" to "vcs", "url" to url))
+        file.writeText(groovy.json.JsonOutput.prettyPrint(groovy.json.JsonOutput.toJson(bom)) + "\n")
     }
 }
 
@@ -133,22 +180,22 @@ dependencies {
     // The three-tab shell and its pushed destinations; replaces an eight-way
     // `when` over booleans that had no back stack. Exact pin, Google Maven.
     implementation("androidx.navigation:navigation-compose:2.10.2")
-    implementation(platform("androidx.compose:compose-bom:2026.09.00"))
+    implementation(platform("androidx.compose:compose-bom:2026.12.00"))
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material3:material3-window-size-class")
     implementation("androidx.compose.material:material-icons-core")
     implementation("androidx.compose.material:material-icons-extended")
     implementation("androidx.compose.ui:ui-tooling-preview")
-    implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.11.0")
+    implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.11.1")
     // ProcessLifecycleOwner: the launcher icon changes when the app leaves the
     // foreground. Already in the build transitively; declared for that use.
-    implementation("androidx.lifecycle:lifecycle-process:2.11.0")
+    implementation("androidx.lifecycle:lifecycle-process:2.11.1")
     // State holders for the App API screens (basket, library, dashboard):
     // server state survives rotation and tab switches. Same family and
     // version as the runtime above; approved by the maintainer on the
     // client issue. Exact pin, Google Maven.
-    implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.11.0")
+    implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.11.1")
     // Charts for the Home dashboard's library widget (by format, by decade).
     // Chosen for being Compose-native with a Material 3 theme provider, so
     // the colours follow the app's theme in dark mode and under dynamic
@@ -194,15 +241,23 @@ dependencies {
 
     // #61: instrumented Compose UI tests — ./gradlew connectedAndroidTest (needs
     // a device/emulator). ui-test-manifest lets the harness host composables.
-    androidTestImplementation(platform("androidx.compose:compose-bom:2026.09.00"))
+    androidTestImplementation(platform("androidx.compose:compose-bom:2026.12.00"))
     androidTestImplementation("androidx.compose.ui:ui-test-junit4")
     androidTestImplementation("androidx.test.ext:junit:1.3.0")
+    // Pinned above what Compose's ui-test brings (Espresso 3.5.0, runner 1.5.0):
+    // 3.5.0 calls an API Android 17 removed, so no instrumented test ran there.
+    androidTestImplementation("androidx.test.espresso:espresso-core:3.7.0")
+    androidTestImplementation("androidx.test:runner:1.7.0")
     debugImplementation("androidx.compose.ui:ui-test-manifest")
     // Same version as the app's own OkHttp dep (line 112) — a real local HTTP
     // server standing in for trobar-server, so EnrollmentWizard/SettingsScreen/
     // StatusScreen's actual ApiClient/redeemEnrollment network calls hit
     // something real rather than needing a mocking seam neither has today.
     androidTestImplementation("com.squareup.okhttp3:mockwebserver:5.5.1")
+    // Runs a real SyncWorker in a test (TestListenableWorkerBuilder), so the
+    // worker's own steps are tested, not only the engine it calls. Same
+    // version as work-runtime-ktx above; test code only, not in the APK.
+    androidTestImplementation("androidx.work:work-testing:2.12.0")
 
     // #169: plain JVM unit tests, ./gradlew testDebugUnitTest -- no device, so
     // both CI copies run them on every change. The version is the one the
@@ -224,4 +279,12 @@ gradle.taskGraph.whenReady {
                 "(app-release-unsigned.apk). A signed release needs TROBAR_KEYSTORE and its password variables."
         )
     }
+}
+
+// NoticesTextTest reads the shipped notices by path; without this, an edit to
+// that file alone leaves the unit tests UP-TO-DATE and they never see it.
+tasks.withType<Test>().configureEach {
+    inputs.file("src/main/assets/THIRD_PARTY_NOTICES.md")
+        .withPropertyName("thirdPartyNotices")
+        .withPathSensitivity(PathSensitivity.RELATIVE)
 }

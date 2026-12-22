@@ -10,10 +10,11 @@ package org.missing_foss.trobar
 import android.content.res.Configuration
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -38,7 +39,7 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class ThanksCardTest {
     @get:Rule
-    val compose = createComposeRule()
+    val compose = composeRule()
 
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
 
@@ -50,7 +51,16 @@ class ThanksCardTest {
 
     private fun shown() = runBlocking { Prefs.thanksCardShown(context).first() }
 
+    // The card reads its preference through a flow that starts as "not
+    // due", and Compose's idle doesn't wait for DataStore. So right after
+    // setContent the card can be missing although it is due, and a missing
+    // card proves nothing until the preference has been read. prefsRead is
+    // set by a second reader of the same preference, composed after the
+    // card's own, once its first value is in.
+    @Volatile private var prefsRead = false
+
     private fun setCard(french: Boolean = false, onOpenUrl: (String) -> Unit = {}) {
+        prefsRead = false
         compose.setContent {
             val base = LocalContext.current
             val config = Configuration(base.resources.configuration).apply { if (french) setLocale(Locale.FRENCH) }
@@ -59,8 +69,14 @@ class ThanksCardTest {
                 LocalConfiguration provides config,
             ) {
                 MaterialTheme { ThanksCardIfDue(onOpenUrl = onOpenUrl) }
+                val read by Prefs.thanksCardShown(LocalContext.current).collectAsState(initial = null)
+                if (read != null) prefsRead = true
             }
         }
+    }
+
+    private fun waitForCard() = compose.waitUntil(UI_WAIT_MS) {
+        compose.onAllNodes(hasTestTag("thanks_card")).fetchSemanticsNodes().isNotEmpty()
     }
 
     private fun textOf(tag: String): String =
@@ -71,6 +87,7 @@ class ThanksCardTest {
         syncs(Prefs.THANKS_CARD_SYNCS - 1)
         assertFalse(shown())
         setCard()
+        compose.waitUntil(UI_WAIT_MS) { prefsRead }
         compose.waitForIdle()
         assertTrue(compose.onAllNodes(hasTestTag("thanks_card")).fetchSemanticsNodes().isEmpty())
     }
@@ -80,6 +97,7 @@ class ThanksCardTest {
         syncs(Prefs.THANKS_CARD_SYNCS)
         assertTrue(shown())
         setCard()
+        waitForCard()
         compose.onNodeWithTag("thanks_card").assertIsDisplayed()
         assertEquals("Thank you", textOf("thanks_card_heading"))
         assertEquals("Trobar has synced 50 times for you.\nIf it's useful, a coffee helps.", textOf("thanks_card_text"))
@@ -90,7 +108,11 @@ class ThanksCardTest {
     fun andInFrench() {
         syncs(Prefs.THANKS_CARD_SYNCS)
         setCard(french = true)
-        assertEquals("Mer ci", textOf("thanks_card_heading"))
+        waitForCard()
+        assertEquals("Merci", textOf("thanks_card_heading"))
+        // One word, all of it in the accent colour: no plain part, no space.
+        val heading = compose.onNodeWithTag("thanks_card_heading").fetchSemanticsNode().config[SemanticsProperties.Text].single()
+        assertEquals(listOf(0 until 5), heading.spanStyles.map { it.start until it.end })
         assertEquals("Trobar a synchronisé 50 fois pour vous.\nS'il vous est utile, un café aide.", textOf("thanks_card_text"))
     }
 
@@ -98,6 +120,7 @@ class ThanksCardTest {
     fun theCrossDismissesItForGood() {
         syncs(Prefs.THANKS_CARD_SYNCS)
         setCard()
+        waitForCard()
         compose.onNodeWithTag("thanks_card_dismiss").performClick()
         compose.waitUntil(UI_WAIT_MS) { !shown() }
         compose.waitUntil(UI_WAIT_MS) { compose.onAllNodes(hasTestTag("thanks_card")).fetchSemanticsNodes().isEmpty() }
@@ -110,6 +133,7 @@ class ThanksCardTest {
         syncs(Prefs.THANKS_CARD_SYNCS)
         val opened = mutableListOf<String>()
         setCard(onOpenUrl = { opened += it })
+        waitForCard()
         compose.onNodeWithTag("thanks_card_kofi").performClick()
         compose.waitUntil(UI_WAIT_MS) { !shown() }
         assertEquals(listOf("https://ko-fi.com/missingfoss"), opened)

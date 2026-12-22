@@ -12,11 +12,16 @@ SPDX-License-Identifier: GPL-3.0-or-later
 | `phone-02-home.png` | Home: the Recently added covers |
 | `phone-03-library.png` | Library: the artist list |
 | `phone-04-playlists.png` | Playlists |
-| `phone-05-syncing.png` | Settings while a sync runs |
+| `phone-05-syncing.png` | The basket while a sync runs |
 | `phone-06-themes.png` | Settings → Appearance → Theme |
 | `phone-07-home-nuech.png`, `phone-08-home-garriga.png`, `phone-09-home-contraste.png` | Home in three of the five themes |
 | `phone-10-simple-mode.png` | Simple mode's sync screen |
 | `tablet-01-library.png` | The Library's two panes on a tablet |
+
+The store listing uses copies of eight phone shots and the tablet shot, in
+`fastlane/metadata/android/en-US/images/phoneScreenshots/` and
+`tenInchScreenshots/`. They show the app in English, and only en-US carries
+images. Retake both sets together.
 
 Phone shots are 1080×2400, from a Pixel 6 emulator image. The tablet shot is
 2560×1600, from a Pixel Tablet image. Both use API 35 `google_apis`.

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package org.missing_foss.trobar
 
+import android.util.Log
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.clickable
@@ -119,7 +120,9 @@ fun AboutScreen(
                     context.getString(R.string.update_up_to_date, appVersionName(context))
                 }
             } catch (e: Exception) {
-                context.getString(R.string.update_check_failed, e.message ?: "?")
+                // Never the exception's text: it names GitHub's addresses and ports.
+                Log.w("TrobarAbout", "update check failed", e)
+                context.getString(R.string.update_check_failed)
             }
             checking = false
         }
@@ -133,7 +136,11 @@ fun AboutScreen(
                     if (asset == "LICENSE") R.string.license_dialog_title else R.string.notices_dialog_title))
             },
             text = {
-                val docText = remember(asset) { readAsset(context, asset) }
+                val docText = remember(asset) {
+                    val raw = readAsset(context, asset)
+                    if (asset == "THIRD_PARTY_NOTICES.md") noticesAnnotated(noticesAsText(raw))
+                    else androidx.compose.ui.text.AnnotatedString(if (asset == "LICENSE") unwrapParagraphs(raw) else raw)
+                }
                 // heightIn first (bounds the viewport), THEN verticalScroll —
                 // the reverse order just truncates the text with nothing to
                 // scroll. fillMaxWidth so long license lines wrap.
@@ -160,6 +167,7 @@ fun AboutScreen(
     Scaffold(
         topBar = {
             TopAppBar(
+                colors = trobarTopAppBarColors(),
                 title = { Text(stringResource(R.string.about_title)) },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
@@ -239,7 +247,7 @@ fun AboutScreen(
             SectionLabel(stringResource(R.string.about_links_section))
             ElevatedCard(modifier = Modifier.fillMaxWidth()) {
                 TileRow(Icons.Filled.Info, stringResource(R.string.about_documentation), "",
-                    onClick = { openUrl("https://missing-foss.github.io/trobar-server/") })
+                    onClick = { openUrl("https://missing-foss.org/trobar-server/") })
                 HorizontalDivider(modifier = Modifier.padding(start = 54.dp))
                 TileRow(Icons.Filled.Cloud, stringResource(R.string.about_source_code), "",
                     onClick = { openUrl("https://github.com/missing-foss/trobar-android") })
@@ -271,3 +279,20 @@ fun AboutScreen(
         }
     }
 }
+
+/** The licence file is hard-wrapped at about 72 columns; shown as is in a
+ * narrow dialog, each of its lines wraps again and breaks mid-sentence. Join
+ * the lines of each paragraph with a space; a blank line still separates
+ * paragraphs. */
+internal fun unwrapParagraphs(text: String): String =
+    text.lines()
+        .fold(mutableListOf(mutableListOf<String>())) { paragraphs, line ->
+            if (line.isBlank()) {
+                if (paragraphs.last().isNotEmpty()) paragraphs.add(mutableListOf())
+            } else {
+                paragraphs.last().add(line.trim())
+            }
+            paragraphs
+        }
+        .filter { it.isNotEmpty() }
+        .joinToString("\n\n") { it.joinToString(" ") }

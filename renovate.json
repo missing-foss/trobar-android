@@ -3,7 +3,8 @@
   "description": [
     "Version bumps for the pins nobody would otherwise refresh: the Gradle plugins and libraries, the Gradle wrapper, the Java toolchain in .tool-versions and the workflow actions.",
     "Renovate opens one pull request per group, weekly, and stops; review, CI and the merge desk take it from there like any other.",
-    "minimumReleaseAge is the cool-down: nothing younger than three days is proposed."
+    "minimumReleaseAge is the cool-down: nothing younger than three days is proposed.",
+    "reviewers and assignees: every pull request Renovate opens asks reviewer-bot for a review and is assigned to trobar-bot, who owns this repository and, when one arrives red, adds by hand what Renovate cannot (the dependency lock files, and the wrapper's distributionSha256Sum)."
   ],
   "extends": [
     "config:recommended"
@@ -23,6 +24,8 @@
   ],
   "pinDigests": true,
   "automerge": false,
+  "reviewers": ["reviewer-bot"],
+  "assignees": ["trobar-bot"],
   "rebaseWhen": "behind-base-branch",
   "packageRules": [
     {

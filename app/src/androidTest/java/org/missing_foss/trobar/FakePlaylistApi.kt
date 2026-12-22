@@ -7,6 +7,7 @@ import java.util.concurrent.atomic.AtomicInteger
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.RecordedRequest
+import okhttp3.mockwebserver.SocketPolicy
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -42,6 +43,8 @@ class FakePlaylistApi(val base: FakeAppApi = FakeAppApi()) : Dispatcher() {
     val unresolved: MutableMap<Long, List<Unresolved>> = java.util.concurrent.ConcurrentHashMap() // playlist id -> its unmatched entries
     val excludeBodies = CopyOnWriteArrayList<JSONObject>()
     @Volatile var unresolvedFails = false // the review's routes answer 500
+    @Volatile var dropEverything = false // every route closes the connection: the phone is offline
+    @Volatile var dropSyncStatus = false // only the sync-status route closes the connection
     /** What the Lidarr toggle's run answers when turned on: (count, error, error code). */
     @Volatile var lidarrRun: Triple<Int, String?, String?> = Triple(3, null, null)
     val lidarrBodies = CopyOnWriteArrayList<JSONObject>()
@@ -91,6 +94,8 @@ class FakePlaylistApi(val base: FakeAppApi = FakeAppApi()) : Dispatcher() {
         val path = request.path ?: ""
         val method = request.method
         return when {
+            dropEverything -> MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST)
+            dropSyncStatus && path == "/api/app/playlists/sync/status" -> MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST)
             path == "/api/app/playlists" && method == "GET" -> json(JSONArray(playlists.map(::wire)).toString())
             path == "/api/app/playlists/sync" && method == "POST" -> {
                 starts.incrementAndGet()

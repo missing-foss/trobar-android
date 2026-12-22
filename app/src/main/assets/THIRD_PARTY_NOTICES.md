@@ -4,26 +4,23 @@ SPDX-FileCopyrightText: 2026 missing-foss
 SPDX-License-Identifier: GPL-3.0-or-later
 -->
 
-# Third-Party Notices
+# Third-party notices
 
-Trobar redistributes the third-party components listed below — bundled fonts, the
-vendored web front-end libraries, the Android app's compiled
-dependencies, the server's Python runtime dependencies, the playlist
-provider glyphs, and the device glyphs. Each is provided
-under its own license, reproduced here. Trobar's own code is under the license in
-the repository's `LICENSE` file; nothing below changes that.
+The Trobar Android app includes the third-party components listed below: its
+fonts, the libraries compiled into it, and the glyphs it draws for playlist
+sources and devices. Each comes under its own license. Trobar's own code is
+under the GNU General Public License, version 3 or later, shown under About as
+the License; nothing below changes that.
 
-The full text of each distinct license (SIL OFL 1.1, MIT, Apache License 2.0 and
-ISC) appears once, at the end, after the component inventory. The provider
-glyphs' other two licenses, CC0 1.0 and CC BY 4.0, are linked in section 5.
+The full text of each license these components use, apart from CC0 1.0 and
+CC BY 4.0, appears once at the end, after the list. Those two are linked in
+section 3.
 
 ---
 
 ## 1. Fonts — SIL Open Font License 1.1
 
-The following font families are bundled with both the web app
-(`app/static/fonts/*.woff2`) and the Android app
-(`android/app/src/main/res/font/*.ttf`):
+The app shows its text in these font families, shipped unmodified:
 
 - **Fredoka** — Copyright 2016 The Fredoka Project Authors
   (https://github.com/hafontia/Fredoka-One)
@@ -32,97 +29,62 @@ The following font families are bundled with both the web app
 - **Space Mono** — Copyright 2016 The Space Mono Project Authors
   (https://github.com/googlefonts/spacemono)
 
-All three are licensed under the SIL Open Font License, Version 1.1 — see
-[SIL OFL 1.1](#sil-open-font-license-version-11) below. None of the reserved font
-names have been used for any modified version (the fonts are shipped unmodified).
+All three are under the SIL Open Font License, Version 1.1 — see
+[SIL OFL 1.1](#sil-open-font-license-version-11) below. No reserved font name is
+used for a modified version, as none is modified.
 
 ---
 
-## 2. Web front-end libraries — MIT License
-
-Vendored under `app/static/` so the app loads nothing from a CDN:
-
-- **Tailwind CSS** 3.4.17 (`app/static/css/tailwind.css`, built with the
-  standalone CLI) — Copyright (c) Tailwind Labs, Inc.
-- **Alpine.js** 3.14.9 (`app/static/js/alpine-3.14.9.min.js`) —
-  Copyright (c) 2019–2025 Caleb Porzio and contributors
-- **qrcode** (node-qrcode) 1.4.4 (`app/static/js/qrcode-1.4.4.min.js`) —
-  Copyright (c) 2012 Ryan Day
-
-All three are licensed under the MIT License — see [MIT License](#mit-license)
-below.
-
----
-
-## 3. Android app — compiled dependencies
-
-The released APK statically links the libraries below, all under the Apache
-License 2.0. (`org.json` is intentionally not bundled — its `JSONObject`/`JSONArray`
-classes resolve against the Android platform instead of the GPL-incompatible
-JSON-licensed artifact; see `app/build.gradle.kts`.)
+## 2. Libraries compiled into the app
 
 ### Apache License 2.0
 
-- **AndroidX** (`androidx.appcompat`, `androidx.core:core-ktx`,
-  `androidx.activity:activity-compose`, `androidx.compose.*` [BOM 2026.09.00:
-  ui, material3, material3-window-size-class, material-icons-core,
-  material-icons-extended, ui-tooling-preview],
-  `androidx.lifecycle:lifecycle-runtime-ktx`,
-  `androidx.lifecycle:lifecycle-viewmodel-compose`, `androidx.work:work-runtime-ktx`,
-  `androidx.datastore:datastore-preferences`, `androidx.documentfile`,
-  `androidx.navigation:navigation-compose`) —
-  Copyright (C) The Android Open Source Project
-- **OkHttp** 5.4.0 (`com.squareup.okhttp3:okhttp`) — Copyright (C) Square, Inc.
-- **Vico** 3.3.1 (`com.patrykandpatrick.vico:compose`, `com.patrykandpatrick.vico:compose-m3`) —
-  Copyright (C) Patryk Goworowski and Patrick Michalik. Draws the library
-  widget's charts.
-- **Coil** 3.6.3 (`io.coil-kt.coil3:coil-compose`, `coil-network-okhttp`,
-  `coil-network-cache-control`) — Copyright (C) Coil Contributors. Loads album
-  covers and artist pictures.
-- **ZXing Android Embedded** 4.3.0 (`com.journeyapps:zxing-android-embedded`) —
-  Copyright (C) Journey Mobile, Inc.; incorporates ZXing —
-  Copyright (C) The ZXing Authors
-- **kotlinx.coroutines** 1.11.0 (`org.jetbrains.kotlinx:kotlinx-coroutines-android`)
-  — Copyright (C) JetBrains s.r.o.
-- **FreeDroidWarn** V1.14 (vendored in `freedroidwarn/`) — Copyright (C)
-  woheller69. Shows the notice about Google's developer-verification
-  requirement. It supplies its own dialog strings and translations, so the text
-  a user reads there is upstream's rather than Trobar's — including a sentence
-  stating, on this project's behalf, that its developers do not accept the
-  requirement. Two of its three buttons leave the app: **Details** opens
-  `keepandroidopen.org`, and **Solution** (red) opens the library's own README
-  at its `#solutions` anchor. **OK** opens nothing and dismisses the notice
-  until the next version.
+- **AndroidX** (every `androidx.*` library in the app, Jetpack Compose and
+  Material 3 among them) — Copyright (C) The Android Open Source Project
+- **Kotlin** standard library, **kotlinx.coroutines**,
+  **kotlinx.serialization**, **kotlinx-datetime**, **atomicfu**, the JetBrains
+  annotations, and the Compose Multiplatform libraries
+  (`org.jetbrains.compose.*`, `org.jetbrains.androidx.*`) — Copyright (C)
+  JetBrains s.r.o. and contributors
+- **OkHttp** and **Okio** — Copyright (C) Square, Inc.
+- **Coil** — Copyright (C) Coil Contributors. Loads album covers and artist
+  pictures.
+- **Vico** — Copyright (C) Patryk Goworowski and Patrick Michalik. Draws the
+  library widget's charts.
+- **ZXing Android Embedded** — Copyright (C) Journey Mobile, Inc.; incorporates
+  **ZXing** — Copyright (C) The ZXing Authors. Scans a server's pairing code.
+- **Accompanist Drawable Painter** — Copyright (C) The Android Open Source
+  Project
+- **Guava ListenableFuture** — Copyright (C) The Guava Authors
+- **JSpecify** annotations — Copyright (C) The JSpecify Authors
+- **FreeDroidWarn** V1.14 — Copyright (C) woheller69. Shows the notice about
+  Google's developer-verification requirement. It supplies its own dialog
+  strings and translations, so the text a user reads there is upstream's rather
+  than Trobar's — including a sentence stating, on this project's behalf, that
+  its developers do not accept the requirement. Two of its three buttons leave
+  the app: **Details** opens `keepandroidopen.org`, and **Solution** (red) opens
+  the library's own README at its `#solutions` anchor. **OK** opens nothing and
+  dismisses the notice until the next version.
 
 See [Apache License 2.0](#apache-license-version-20) below.
 
----
+The app has no copy of the `org.json` library: its `JSONObject` and `JSONArray`
+are the ones built into Android.
 
-## 4. Server — Python runtime dependencies
+### BSD 3-Clause License
 
-Installed at image-build time from PyPI (`app/requirements.txt`) and shipped in
-the Docker image:
+- **Protocol Buffers** (lite runtime, repackaged inside AndroidX DataStore,
+  which keeps the app's settings) — Copyright 2008 Google Inc.
 
-| Package | License |
-|---------|---------|
-| Flask (+ Werkzeug, Jinja2, Click, MarkupSafe, ItsDangerous) | BSD-3-Clause |
-| Flask-Babel (+ Babel) | BSD-3-Clause |
-| Flask-Compress | MIT |
-| requests | Apache-2.0 |
-| tinytag | MIT |
-| roonapi | Apache-2.0 |
-| Authlib | BSD-3-Clause |
-
-Full BSD-3-Clause / MIT / Apache-2.0 texts are as reproduced below (BSD-3-Clause
-is the standard three-clause text carried in each package's own distribution).
+See [BSD 3-Clause License](#bsd-3-clause-license) below.
 
 ---
 
-## 5. Android app — playlist provider glyphs
+## 3. Playlist source glyphs
 
 The glyph beside a playlist that says which service it comes from is the same
-mark the web UI shows, converted to an Android vector drawable
-(`app/src/main/res/drawable/ic_provider_*.xml`). Each file names its source.
+mark the web UI shows, converted to an Android vector drawable. Each file names
+its source.
 
 | Glyphs | Source | License |
 |--------|--------|---------|
@@ -136,11 +98,10 @@ respective owners, and no affiliation or endorsement is implied.
 
 ---
 
-## 6. Android app — device glyphs
+## 4. Device glyphs
 
-The picture beside a device is the same one the web UI draws for it,
-converted to an Android vector drawable
-(`app/src/main/res/drawable/ic_device_*.xml`). Each file names its source.
+The picture beside a device is the same one the web UI draws for it, converted
+to an Android vector drawable. Each file names its source.
 
 | Glyphs | Source | License |
 |--------|--------|---------|
@@ -151,7 +112,7 @@ converted to an Android vector drawable
 ---
 ---
 
-# License Texts
+# License texts
 
 ## SIL Open Font License Version 1.1
 
@@ -166,6 +127,7 @@ SIL OPEN FONT LICENSE Version 1.1 - 26 February 2007
 -----------------------------------------------------------
 
 PREAMBLE
+
 The goals of the Open Font License (OFL) are to stimulate worldwide
 development of collaborative font projects, to support the font creation
 efforts of academic and linguistic communities, and to provide a free and
@@ -182,6 +144,7 @@ requirement for fonts to remain under this license does not apply
 to any document created using the fonts or their derivatives.
 
 DEFINITIONS
+
 "Font Software" refers to the set of files released by the Copyright
 Holder(s) under this license and clearly marked as such. This may
 include source files, build scripts and documentation.
@@ -201,6 +164,7 @@ new environment.
 writer or other person who contributed to the Font Software.
 
 PERMISSION & CONDITIONS
+
 Permission is hereby granted, free of charge, to any person obtaining
 a copy of the Font Software, to use, study, copy, merge, embed, modify,
 redistribute, and sell modified and unmodified copies of the Font
@@ -234,10 +198,12 @@ remain under this license does not apply to any document created
 using the Font Software.
 
 TERMINATION
+
 This license becomes null and void if any of the above conditions are
 not met.
 
 DISCLAIMER
+
 THE FONT SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
 EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO ANY WARRANTIES OF
 MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT
@@ -475,6 +441,41 @@ SOFTWARE.
    WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
    See the License for the specific language governing permissions and
    limitations under the License.
+```
+
+## BSD 3-Clause License
+
+```
+Copyright 2008 Google Inc.  All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are
+met:
+
+
+    * Redistributions of source code must retain the above copyright
+notice, this list of conditions and the following disclaimer.
+
+    * Redistributions in binary form must reproduce the above
+copyright notice, this list of conditions and the following disclaimer
+in the documentation and/or other materials provided with the
+distribution.
+
+    * Neither the name of the copyright holder nor the names of its
+contributors may be used to endorse or promote products derived from
+this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+"AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
 ## ISC License

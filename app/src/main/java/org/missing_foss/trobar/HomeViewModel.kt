@@ -32,7 +32,22 @@ data class HomeUiState(
     val loading: Boolean = true,
     val refreshing: Boolean = false,
     val error: String? = null,
+    /** Android 17 without the local-network permission, for a server on the
+     * local network: nothing was asked of the server, and the shell's banner
+     * says why. Home loads once the permission is there. */
+    val waitingForLocalNetwork: Boolean = false,
+    /** The last load got no answer at all (and so says nothing of its own:
+     * the shell's line does). Home loads again once a probe finds the
+     * server answering, so a blip does not leave it empty and silent. */
+    val unanswered: Boolean = false,
     val catalog: List<WidgetCatalogEntry> = emptyList(),
+    /** The catalog and the preferences were read, from the server or the
+     * phone's copy. Until then an empty Home is one that couldn't be read,
+     * never one whose widgets are all turned off. */
+    val catalogRead: Boolean = false,
+    /** When the oldest of what Home shows was read from the server, once a
+     * part of it came from the phone's copy; null while all of it is fresh. */
+    val offlineSince: Long? = null,
     val prefs: WidgetPrefs = WidgetPrefs(emptyList(), emptyList(), WidgetSettings(AppApiDashboardClient.DEFAULT_COVER_LIMIT, emptyMap())),
     val isAdmin: Boolean = false,
     val data: Map<String, WidgetData> = emptyMap(),
@@ -99,15 +114,21 @@ class HomeViewModel(
     private val shared: AppState,
     /** The server's App API level, as last probed; 0 when unknown. */
     private val appApiLevel: suspend () -> Int = { 0 },
+    private val checks: HomeLoadChecks = HomeLoadChecks(),
 ) : ViewModel() {
+    private val text = checks.text
     private val _state = MutableStateFlow(HomeUiState())
     val state: StateFlow<HomeUiState> = _state
     private val stager = BasketStager(app, shared) { failure -> _state.update { it.copy(error = failure) } }
-    private val clients = WidgetClients(dashboard, app, destination = { shared.state.value.destination })
+    private val clients = WidgetClients(dashboard, app, destination = { shared.state.value.destination }, appApiLevel = appApiLevel)
 
     // The shared counter's value when Home last read its album grids for it.
     private var selectionsSeen = shared.state.value.thisPhoneSelections
     private var selectionsChangedWhileLoading = false
+
+    // The load on screen: a widget read after it (turned on, refreshed)
+    // that comes from the phone's copy adds to the age the line gives.
+    private var reads = OfflineReads()
 
     init {
         // Who this phone is, the basket, the header's device and the
@@ -168,9 +189,14 @@ class HomeViewModel(
      * retry -- reads it all again. */
     fun load(fresh: Boolean = true) {
         viewModelScope.launch {
-            _state.update { it.copy(loading = true, error = null) }
+            if (checks.localNetworkBlocked()) {
+                _state.update { it.copy(loading = false, error = null, waitingForLocalNetwork = true) }
+                return@launch
+            }
+            _state.update { it.copy(loading = true, error = null, waitingForLocalNetwork = false, unanswered = false) }
+            val reads = OfflineReads().also { reads = it }
             try {
-                val (catalog, prefs, failure) = withContext(Dispatchers.IO) {
+                val (catalog, prefs, failure) = withContext(Dispatchers.IO + reads.context()) {
                     coroutineScope {
                         val c = async { dashboard.catalog() }
                         val p = async { if (fresh) shared.reloadWidgetPrefs() else shared.ensureWidgetPrefs() }
@@ -181,7 +207,10 @@ class HomeViewModel(
                     }
                 }
                 val level = appApiLevel()
-                _state.update { it.copy(loading = false, catalog = catalog, prefs = prefs, error = failure, appApiLevel = level) }
+                _state.update {
+                    it.copy(loading = false, catalog = catalog, catalogRead = true, prefs = prefs, error = failure,
+                            appApiLevel = level, offlineSince = reads.oldestCopy)
+                }
                 fetch(_state.value.orderedVisibleIds)
                 if (selectionsChangedWhileLoading) {
                     selectionsChangedWhileLoading = false
@@ -189,12 +218,18 @@ class HomeViewModel(
                 }
             } catch (e: IOException) {
                 Log.w(TAG, "dashboard load failed", e)
-                _state.update { it.copy(loading = false, error = e.message) }
+                _state.update { it.copy(loading = false, error = homeLoadFailure(e, text), unanswered = gotNoAnswer(e)) }
             } catch (e: JSONException) {
                 Log.w(TAG, "dashboard answered with something unexpected", e)
-                _state.update { it.copy(loading = false, error = e.message) }
+                _state.update { it.copy(loading = false, error = homeLoadFailure(e, text)) }
             }
         }
+    }
+
+    /** A probe found the server answering: a load that got no answer runs
+     * again. Nothing otherwise. */
+    fun serverAnswersAgain() {
+        if (_state.value.unanswered) load(fresh = true)
     }
 
     /** Reads the shared state and the preferences again, then the visible
@@ -203,17 +238,24 @@ class HomeViewModel(
     fun refresh() {
         viewModelScope.launch {
             _state.update { it.copy(refreshing = true) }
-            val failure = shared.reload()
-            try {
-                _state.update { it.copy(prefs = shared.reloadWidgetPrefs()) }
+            val reads = OfflineReads().also { reads = it }
+            val failure = withContext(reads.context()) { shared.reload() }
+            val prefsFailure = try {
+                _state.update { it.copy(prefs = withContext(reads.context()) { shared.reloadWidgetPrefs() }) }
+                null
             } catch (e: IOException) {
-                _state.update { it.copy(error = e.message) }
+                Log.w(TAG, "reading Home's settings failed", e)
+                e
             } catch (e: JSONException) {
-                _state.update { it.copy(error = e.message) }
+                Log.w(TAG, "reading Home's settings failed", e)
+                e
             }
-            if (failure != null) _state.update { it.copy(error = failure) }
+            // The account's failure is only text; when the settings, read
+            // right after, got no answer, it is that same unreachable server.
+            val error = if (prefsFailure != null) homeLoadFailure(prefsFailure, text) else failure
+            if (error != null) _state.update { it.copy(error = error) }
             fetch(_state.value.orderedVisibleIds)
-            _state.update { it.copy(refreshing = false) }
+            _state.update { it.copy(refreshing = false, offlineSince = reads.oldestCopy) }
         }
     }
 
@@ -221,18 +263,21 @@ class HomeViewModel(
         val toLoad = ids.filter { it in widgets }
         if (toLoad.isEmpty()) return
         _state.update { s -> s.copy(data = s.data + toLoad.associateWith { WidgetData.Loading }) }
+        val reads = reads
         coroutineScope {
             toLoad.forEach { id ->
                 launch {
                     val settings = _state.value.prefs.settings
                     val result = try {
-                        WidgetData.Loaded(withContext(Dispatchers.IO) { widgets.getValue(id).load(clients, settings) })
+                        WidgetData.Loaded(withContext(Dispatchers.IO + reads.context()) { widgets.getValue(id).load(clients, settings) })
                     } catch (e: IOException) {
-                        WidgetData.Failed(e.message)
+                        WidgetData.Failed(requestFailure("loading a Home widget", e, text, R.string.app_api_unreachable))
                     } catch (e: JSONException) {
-                        WidgetData.Failed(e.message)
+                        WidgetData.Failed(requestFailure("loading a Home widget", e, text, R.string.app_api_unreachable))
                     }
-                    _state.update { s -> s.copy(data = s.data + (id to result)).withHistory(id, result) }
+                    _state.update { s ->
+                        s.copy(data = s.data + (id to result), offlineSince = reads.oldestCopy ?: s.offlineSince).withHistory(id, result)
+                    }
                 }
             }
         }
@@ -251,9 +296,9 @@ class HomeViewModel(
                 val result = try {
                     WidgetData.Loaded(withContext(Dispatchers.IO) { widgets.getValue(id).load(clients, _state.value.prefs.settings) })
                 } catch (e: IOException) {
-                    WidgetData.Failed(e.message)
+                    WidgetData.Failed(requestFailure("loading a Home widget", e, text, R.string.app_api_unreachable))
                 } catch (e: JSONException) {
-                    WidgetData.Failed(e.message)
+                    WidgetData.Failed(requestFailure("loading a Home widget", e, text, R.string.app_api_unreachable))
                 }
                 _state.update { it.withHistory(id, result) }
             }
@@ -335,7 +380,7 @@ class HomeViewModel(
                 // change made on the preferences screen.
                 shared.patchWidgetPrefs(disabled, order, coverLimit, months, coverLimits, playlistsLimit)
             } catch (e: IOException) {
-                _state.update { it.copy(error = e.message) }
+                _state.update { it.copy(error = requestFailure("saving Home's settings", e, text, R.string.app_api_unreachable)) }
             }
         }
     }
@@ -355,6 +400,7 @@ class HomeViewModel(
             pairing: Prefs.Pairing,
             shared: AppState,
             widgets: Map<String, Widget> = WidgetRegistry.all,
+            localNetwork: LocalNetworkAccess = LocalNetworkAccess(),
         ): ViewModelProvider.Factory =
             viewModelFactory {
                 initializer {
@@ -365,8 +411,31 @@ class HomeViewModel(
                         widgets,
                         shared,
                         appApiLevel = { Prefs.appApi(app).first() ?: 0 },
+                        checks = HomeLoadChecks(
+                            localNetworkBlocked = { withContext(Dispatchers.IO) { localNetwork.blocks(app, pairing.serverUrl) } },
+                            text = app::getString,
+                        ),
                     )
                 }
             }
     }
 }
+
+/** What Home checks before and after a load. */
+class HomeLoadChecks(
+    /** Whether a request would only wait on the local-network permission. */
+    val localNetworkBlocked: suspend () -> Boolean = { false },
+    /** A string resource's text: what a failed load says, never the
+     * exception's own message, which carries addresses and ports. */
+    val text: (Int) -> String = { "" },
+)
+
+/**
+ * What a failed Home load says. An HTTP error keeps its message: it is the
+ * server's own, or the app's translated one, never the transport's. An
+ * answer that does not read as JSON gets a fixed text. No answer at all says
+ * nothing here (null): the line above the bottom bar says the server can't
+ * be reached, and a message of Home's own on top of it would say it twice.
+ */
+internal fun homeLoadFailure(e: Exception, text: (Int) -> String): String? =
+    if (gotNoAnswer(e)) null else requestFailureText(e, text, unreachable = R.string.app_api_unreachable)

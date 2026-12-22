@@ -228,6 +228,27 @@ class SyncSpaceTest {
     }
 
     @Test
+    fun aFolderThatFillsUpDuringAWriteStopsTheDownloadsLeftToo() {
+        // A real full folder opens the file and then fails in write(), where
+        // the ENOSPC arrives as the cause of a StorageException.
+        free(null)
+        SyncEngine.openOutput = { _, _, _ ->
+            object : java.io.OutputStream() {
+                override fun write(b: Int) = throw IOException("write failed", ErrnoException("write", OsConstants.ENOSPC))
+                override fun write(b: ByteArray, off: Int, len: Int) =
+                    throw IOException("write failed", ErrnoException("write", OsConstants.ENOSPC))
+            }
+        }
+        changes(tracks(1, 2, 3, 4, 5, 6, 7, 8))
+        val result = run()
+        assertEquals(0, result.downloaded)
+        assertEquals(context.getString(R.string.sync_folder_full), result.error)
+        assertEquals(0, result.failed) // said once, as full, not as eight failures
+        assertTrue(fileRequests.size < 8)
+        assertEquals(fileRequests.size, fileRequests.toSet().size)
+    }
+
+    @Test
     fun noSpaceIsRecognisedThroughItsCauses() {
         assertTrue(SyncEngine.isNoSpace(IOException("x", ErrnoException("write", OsConstants.ENOSPC))))
         assertTrue(SyncEngine.isNoSpace(IOException("write failed: ENOSPC (No space left on device)")))

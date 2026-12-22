@@ -37,6 +37,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -73,6 +74,7 @@ fun SubscriptionsScreen(
     Scaffold(
         topBar = {
             TopAppBar(
+                colors = trobarTopAppBarColors(),
                 title = { Text(stringResource(R.string.subs_title)) },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
@@ -85,6 +87,7 @@ fun SubscriptionsScreen(
     ) { innerPadding ->
         LazyColumn(Modifier.fillMaxSize().padding(innerPadding).testTag("subscriptions")) {
             item { AddByLink(state, vm) }
+            state.offlineSince?.let { readAt -> item { OfflineLine(readAt, vm::load, "subscriptions_offline") } }
             if (!state.loading && state.subscriptions.isEmpty()) {
                 item {
                     Text(
@@ -94,7 +97,10 @@ fun SubscriptionsScreen(
                 }
             }
             items(state.subscriptions, key = { it.id }) { sub ->
-                SubscriptionRow(sub, busy = state.busy, onRefresh = { vm.refresh(sub.id) }, onRemove = { removing = sub })
+                SubscriptionRow(
+                    sub, busy = state.busy, onRefresh = { vm.refresh(sub.id) }, onRemove = { removing = sub },
+                    modifier = Modifier.alpha(if (state.offlineSince != null) OFFLINE_ALPHA else 1f),
+                )
             }
         }
     }
@@ -148,8 +154,10 @@ private fun AddByLink(state: SubscriptionsUiState, vm: SubscriptionsViewModel) {
 }
 
 @Composable
-private fun SubscriptionRow(sub: PlaylistSubscription, busy: Boolean, onRefresh: () -> Unit, onRemove: () -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+private fun SubscriptionRow(
+    sub: PlaylistSubscription, busy: Boolean, onRefresh: () -> Unit, onRemove: () -> Unit, modifier: Modifier = Modifier,
+) {
+    Row(modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Glyph(sub.provider, providerName(sub.provider), PROVIDER_GLYPH_SIZE, MaterialTheme.colorScheme.outline)

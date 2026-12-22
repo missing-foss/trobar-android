@@ -28,6 +28,7 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DragIndicator
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -141,6 +142,7 @@ fun WidgetPrefsScreen(
     Scaffold(
         topBar = {
             TopAppBar(
+                colors = trobarTopAppBarColors(),
                 title = { Text(stringResource(R.string.widget_prefs_title)) },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
@@ -163,7 +165,16 @@ fun WidgetPrefsScreen(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 SectionLabel(stringResource(R.string.widget_prefs_section_widgets), info = stringResource(R.string.widget_prefs_intro))
-                WidgetList(state, ordered, drag, vm, canAdd = offered.isNotEmpty(), onRemove = remove, onAdd = { adding = true })
+                // Until the catalog and the preferences are in, the list would
+                // be empty and say "No widgets on Home." with Add off: Home's
+                // spinner stands in for both instead.
+                if (state.loading) {
+                    CircularProgressIndicator(
+                        Modifier.align(Alignment.CenterHorizontally).padding(top = 32.dp).testTag("widget_prefs_loading"),
+                    )
+                } else {
+                    WidgetList(state, ordered, drag, vm, canAdd = offered.isNotEmpty(), onRemove = remove, onAdd = { adding = true })
+                }
             }
         }
         if (adding) {

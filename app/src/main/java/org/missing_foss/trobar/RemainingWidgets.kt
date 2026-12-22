@@ -30,6 +30,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.patrykandpatrick.vico.compose.cartesian.CartesianChartHost
 import com.patrykandpatrick.vico.compose.cartesian.axis.HorizontalAxis
@@ -52,13 +53,14 @@ import java.io.IOException
  * theme, so their colours are the app's in dark mode and under dynamic
  * colour. */
 
-/** The library widget's data: the stats route plus the artist list's two counts. */
+/** The library widget's data: the stats route plus the two counts of the
+ * artist list the Library shows ([AppApiClient.listedArtists]). */
 class LibrarySummary(val stats: LibraryStats, val artistCount: Int, val albumCount: Int)
 
 object LibraryStatsWidget : Widget {
     override val id = WidgetIds.LIBRARY
     override suspend fun load(clients: WidgetClients, settings: WidgetSettings): Any {
-        val artists = clients.app.libraryArtists()
+        val artists = clients.app.listedArtists(clients.appApiLevel())
         return LibrarySummary(clients.dashboard.libraryStats(), artists.size, artists.sumOf { it.albumCount })
     }
 
@@ -219,7 +221,9 @@ private fun DeviceRow(card: DeviceCard, isThisPhone: Boolean, onOpen: () -> Unit
         val pending = device.syncStatus.pendingCount
         Text(
             listOfNotNull(
-                device.lastSeenAt?.let { stringResource(R.string.widget_device_seen, it) } ?: stringResource(R.string.widget_device_seen_never),
+                // The server writes UTC: say it as "5 minutes ago", as everywhere else.
+                device.lastSeenAt?.let { stringResource(R.string.widget_device_seen, relativeTime(it)) }
+                    ?: stringResource(R.string.widget_device_seen_never),
                 if (pending > 0) pluralStringResource(R.plurals.widget_device_pending, pending, pending)
                 else stringResource(R.string.widget_device_up_to_date),
             ).joinToString(" · "),
@@ -265,7 +269,7 @@ object MostPlayedWidget : Widget {
             feed.items.forEach { card ->
                 val plays = card.playcount ?: 0
                 Column {
-                    Text("${card.album} · ${card.artist}", style = MaterialTheme.typography.bodySmall, maxLines = 1)
+                    Text("${card.album} · ${card.artist}", style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Box(Modifier.weight(1f).height(8.dp).clip(RoundedCornerShape(4.dp)).background(MaterialTheme.colorScheme.surfaceVariant)) {
                             Box(Modifier.fillMaxHeight().fillMaxWidth(plays.toFloat() / top).background(MaterialTheme.colorScheme.primary))

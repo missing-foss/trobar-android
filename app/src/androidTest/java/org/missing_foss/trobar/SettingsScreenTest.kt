@@ -22,7 +22,6 @@ import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
-import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
@@ -33,10 +32,14 @@ import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.RecordedRequest
+import okhttp3.mockwebserver.SocketPolicy
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -51,7 +54,7 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class SettingsScreenTest {
     @get:Rule
-    val compose = createComposeRule()
+    val compose = composeRule()
 
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
     private lateinit var server: MockWebServer
@@ -63,6 +66,7 @@ class SettingsScreenTest {
 
     @Before
     fun setUp() {
+        OfflineAnswers.clear(context)
         server = MockWebServer()
         server.start()
         server.enqueue(
@@ -97,6 +101,55 @@ class SettingsScreenTest {
                 )
             }
         }
+    }
+
+    /**
+     * Settings opened while the server doesn't answer, after an earlier visit
+     * while it did (setUp's answer): the copy shows, under the offline line.
+     * Returns the switch that brings the server back. While down, every
+     * request is dropped, a retry on a fresh connection included; once up,
+     * an artist-images save is accepted and every read answers [upInfo].
+     */
+    private fun openOffline(upInfo: String = deviceInfoJson("null")): AtomicBoolean {
+        ApiClient(context, server.url("/").toString(), "test-token").getDeviceInfo()
+        val down = AtomicBoolean(true)
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse = when {
+                down.get() -> MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST)
+                request.path == "/api/device/artist-images" ->
+                    MockResponse().setResponseCode(200).setBody("""{"status": "ok"}""")
+                else -> MockResponse().setResponseCode(200).setBody(upInfo)
+            }
+        }
+        setScreen()
+        compose.waitUntil(timeoutMillis = UI_WAIT_MS) {
+            compose.onAllNodes(hasTestTag("settings_offline")).fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNode(hasText("Test Phone") and hasAnyAncestor(hasTestTag("server_owned_settings"))).assertExists()
+        return down
+    }
+
+    private fun waitForTheLineToGo() = compose.waitUntil(timeoutMillis = UI_WAIT_MS) {
+        compose.onAllNodes(hasTestTag("settings_offline")).fetchSemanticsNodes().isEmpty()
+    }
+
+    @Test
+    fun offlineTheServersSettingsShowWhatWasLastReadAndSayHowOld() {
+        val down = openOffline()
+        down.set(false)
+        compose.onNode(hasText("Retry") and hasAnyAncestor(hasTestTag("settings_offline"))).performClick()
+        waitForTheLineToGo()
+        compose.onNode(hasText("Test Phone") and hasAnyAncestor(hasTestTag("server_owned_settings"))).assertExists()
+    }
+
+    @Test
+    fun offlineAnArtistImagesSaveThatGoesThroughShowsTheServersSettingsAndEndsTheLine() {
+        // The read-back answers otherwise than the tap: what is shown is the server's.
+        val down = openOffline(upInfo = deviceInfoJson("\"full\""))
+        down.set(false)
+        chooseArtistImages("Small")
+        waitForArtistImages("Full")
+        waitForTheLineToGo()
     }
 
     @Test

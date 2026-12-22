@@ -90,6 +90,28 @@ class ApiClientTest {
     }
 
     @Test
+    fun aDownloadedTrackCarriesTheLibrarysAlbumWhenTheServerSendsIt() {
+        server.enqueue(
+            MockResponse().setResponseCode(200).setBody(
+                """
+                {"downloaded": [
+                  {"track_id": 4, "relative_path": "Alice Martin/Now 42 - Live/01.flac", "size": 42,
+                   "album": "Now 42: Live", "album_artist": "Alice Martin"},
+                  {"track_id": 5, "relative_path": "bob Lenoir/Untitled/01.flac", "size": 7,
+                   "album": null, "album_artist": "bob Lenoir"},
+                  {"track_id": 6, "relative_path": "Older/Server.flac", "size": 1}
+                ]}
+                """.trimIndent(),
+            ),
+        )
+
+        val downloaded = api.getChanges().downloaded
+
+        assertEquals(listOf("Now 42: Live", null, null), downloaded.map { it.album })
+        assertEquals(listOf("Alice Martin", "bob Lenoir", null), downloaded.map { it.albumArtist })
+    }
+
+    @Test
     fun getChangesWithNoOptionalArraysReturnsEmptyLists() {
         server.enqueue(MockResponse().setResponseCode(200).setBody("{}"))
 

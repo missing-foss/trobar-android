@@ -31,7 +31,6 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.isToggleable
-import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -57,7 +56,7 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class PlaylistGapsTest {
     @get:Rule
-    val compose = createComposeRule()
+    val compose = composeRule()
 
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
     private lateinit var server: MockWebServer
@@ -124,7 +123,7 @@ class PlaylistGapsTest {
         openNarrowFrench(playlist)
         compose.waitForText("Demande des albums manquants active")
         assertTrue("the Lidarr info icon is laid out", widthOf("À propos : Demande des albums manquants active") > 0f)
-        assertTrue("the sharing info icon is laid out", widthOf("À propos : Partagée") > 0f)
+        assertTrue("the sharing info icon is laid out", widthOf("À propos : Partagée avec les autres membres") > 0f)
         compose.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.ToggleableState)).fetchSemanticsNodes().forEach {
             assertTrue("a switch row keeps its width", it.boundsInRoot.width > 0f)
         }

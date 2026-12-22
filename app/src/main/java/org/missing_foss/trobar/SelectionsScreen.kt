@@ -33,6 +33,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
@@ -44,6 +45,7 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import kotlin.coroutines.EmptyCoroutineContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -63,6 +65,9 @@ data class SelectionsUiState(
     val device: AppDevice? = null,
     val selections: List<Selection> = emptyList(),
     val confirm: PendingRemoval? = null,
+    /** When the copy shown was read from the server, while the server
+     * does not answer; null when it is the server's own answer. */
+    val offlineSince: Long? = null,
 ) {
     /** Grouped by type, in the order the mock shows them. */
     val groups: List<Pair<String, List<Selection>>>
@@ -76,9 +81,11 @@ data class SelectionsUiState(
 /** What is selected for one device, and taking it off that device. */
 class SelectionsViewModel(
     private val api: AppApiClient,
-    private val deviceId: Long,
+    val deviceId: Long,
     /** Told after a selection is removed, with the device it was on. */
-    private val onRemoved: (Long) -> Unit = {},
+    private val onRemoved: (Long) -> Unit,
+    /** A string resource's text, for what a failed request says. */
+    private val text: (Int) -> String,
 ) : ViewModel() {
     private val _state = MutableStateFlow(SelectionsUiState())
     val state: StateFlow<SelectionsUiState> = _state
@@ -87,22 +94,24 @@ class SelectionsViewModel(
         load()
     }
 
-    private suspend fun <T> attempt(block: () -> T, onDone: (T) -> Unit) {
+    private suspend fun <T> attempt(block: () -> T, reads: OfflineReads? = null, onDone: (T) -> Unit) {
         try {
-            onDone(withContext(Dispatchers.IO) { block() })
+            onDone(withContext(Dispatchers.IO + (reads?.context() ?: EmptyCoroutineContext)) { block() })
         } catch (e: IOException) {
-            _state.update { it.copy(loading = false, error = e.message) }
+            _state.update { it.copy(loading = false, error = requestFailure("reading the selections", e, text)) }
         } catch (e: JSONException) {
-            _state.update { it.copy(loading = false, error = e.message) }
+            _state.update { it.copy(loading = false, error = requestFailure("reading the selections", e, text)) }
         }
     }
 
     fun load() {
         viewModelScope.launch {
-            attempt({ api.devices() to api.selections() }) { (devices, selections) ->
+            val reads = OfflineReads()
+            attempt({ api.devices() to api.selections() }, reads) { (devices, selections) ->
                 _state.update { s ->
                     s.copy(
                         loading = false,
+                        offlineSince = reads.oldestCopy,
                         device = devices.firstOrNull { it.id == deviceId },
                         selections = selections.filter { deviceId in it.deviceIds },
                     )
@@ -146,6 +155,7 @@ class SelectionsViewModel(
                 initializer {
                     SelectionsViewModel(
                         AppApiClient(context.applicationContext, pairing.serverUrl, pairing.token), deviceId, onRemoved,
+                        context.applicationContext::getString,
                     )
                 }
             }
@@ -224,6 +234,7 @@ fun SelectionsScreen(
     Scaffold(
         topBar = {
             TopAppBar(
+                colors = trobarTopAppBarColors(),
                 title = { Text(stringResource(R.string.selections_title, name)) },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
@@ -237,7 +248,12 @@ fun SelectionsScreen(
         Box(Modifier.fillMaxSize().padding(padding)) {
             when {
                 state.loading -> CircularProgressIndicator(Modifier.align(Alignment.Center))
-                else -> SelectionsList(state, vm)
+                else -> Column(Modifier.fillMaxSize()) {
+                    state.offlineSince?.let { readAt -> OfflineLine(readAt, vm::load, "selections_offline") }
+                    Box(Modifier.fillMaxSize().alpha(if (state.offlineSince != null) OFFLINE_ALPHA else 1f)) {
+                        SelectionsList(state, vm)
+                    }
+                }
             }
         }
     }
@@ -265,6 +281,15 @@ private fun SelectionsList(state: SelectionsUiState, vm: SelectionsViewModel) {
                         Text(selectionTitle(s), style = MaterialTheme.typography.bodyLarge)
                         selectionSubtitle(s)?.let {
                             Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        // Tracks this device answered "remove from sync" for: the
+                        // selection still names them, but they no longer go there.
+                        s.excludedByDevice[vm.deviceId]?.let { n ->
+                            Text(
+                                pluralStringResource(R.plurals.selection_removed_here, n, n),
+                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.testTag("selection_removed_here_${s.id}"),
+                            )
                         }
                     }
                     TextButton(onClick = { vm.askToRemove(s) }, modifier = Modifier.testTag("selection_remove_${s.id}")) {

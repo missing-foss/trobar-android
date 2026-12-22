@@ -35,8 +35,9 @@ SPDX-FileCopyrightText = "2026 missing-foss"
 SPDX-License-Identifier = "GPL-3.0-or-later"
 
 # --- README screenshots (#22): captured against the synthetic dev library ---
+# The store copies of the same screenshots, for F-Droid's metadata.
 [[annotations]]
-path = "docs/screenshots/**"
+path = ["docs/screenshots/**", "fastlane/metadata/android/en-US/images/phoneScreenshots/**", "fastlane/metadata/android/en-US/images/tenInchScreenshots/**"]
 precedence = "aggregate"
 SPDX-FileCopyrightText = "2026 missing-foss"
 SPDX-License-Identifier = "GPL-3.0-or-later"
@@ -87,6 +88,13 @@ SPDX-License-Identifier = "GPL-3.0-or-later"
 # --- Gradle dependency lockfiles: generated, rewritten by --write-locks -----
 [[annotations]]
 path = ["app/gradle.lockfile", "freedroidwarn/gradle.lockfile", "buildscript-gradle.lockfile"]
+precedence = "aggregate"
+SPDX-FileCopyrightText = "2026 missing-foss"
+SPDX-License-Identifier = "CC0-1.0"
+
+# --- Gradle dependency checksums: generated, added to by --write-verification-metadata
+[[annotations]]
+path = "gradle/verification-metadata.xml"
 precedence = "aggregate"
 SPDX-FileCopyrightText = "2026 missing-foss"
 SPDX-License-Identifier = "CC0-1.0"

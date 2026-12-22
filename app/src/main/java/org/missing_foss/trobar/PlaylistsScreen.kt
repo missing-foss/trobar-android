@@ -10,7 +10,6 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.clickable
-import android.text.format.DateUtils
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -27,6 +26,9 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowUpward
+import androidx.compose.material.icons.filled.ArrowDownward
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.AddLink
 import androidx.compose.material.icons.filled.Link
@@ -62,6 +64,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -79,6 +82,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import java.time.LocalDateTime
 import java.time.ZoneOffset
 import java.time.format.DateTimeParseException
+import java.util.Locale
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarResult
@@ -124,7 +128,7 @@ fun PlaylistsScreen(
     // Another tab sent the user here: a row of Home's Playlists widget.
     LaunchedEffect(sharedState.playlistTarget) {
         sharedState.playlistTarget?.let {
-            vm.open(it)
+            vm.open(it, fromHome = sharedState.playlistTargetFromHome)
             shared.playlistTargetOpened()
         }
     }
@@ -136,6 +140,10 @@ fun PlaylistsScreen(
     }
     BackHandler(enabled = compact && open != null) { vm.open(null) }
     TabDrillDownOpen(Routes.PLAYLISTS, compact && open != null)
+    // A playlist Home opened: back returns to Home in one step. Popping the
+    // tab's entry discards its state, so the tab is back at its list after.
+    val backHome = nav.onReturnHome
+    BackHandler(enabled = state.returnHome && open != null, onBack = backHome)
     // Registered after, so it wins while the review is open: back closes the
     // review first, then the playlist.
     BackHandler(enabled = state.review != null) { vm.closeReview() }
@@ -157,13 +165,13 @@ fun PlaylistsScreen(
         Scaffold(
             topBar = {
                 PlaylistsTopBar(
-                    onBack = if (compact && open != null) ({ vm.open(null) }) else null,
+                    onBack = if (compact && open != null) (if (state.returnHome) backHome else ({ vm.open(null) })) else null,
                     basketCount = sharedState.basket?.size ?: 0,
                     nav = nav,
                     shared = sharedState,
                     onChooseDevice = shared::chooseDevice,
                     flight = flight,
-                    sort = if (compact && open != null) null else SortChoice(state.sort, vm.sorting::by),
+                    sort = if (compact && open != null) null else SortChoice(state.sort, state.descending, vm.sorting::by, vm.sorting::flip),
                 )
             },
             snackbarHost = { SnackbarHost(snackbar) },
@@ -229,11 +237,24 @@ private fun rememberDetailActions(
     )
 }
 
-/** The list's order and how to change it, for the top bar's menu. */
-class SortChoice(val current: PlaylistSort, val onChoose: (PlaylistSort) -> Unit)
+/** The list's order and how to change it, for the top bar's menu:
+ * [onChoose] another sort, in its natural direction; [onFlip] the current
+ * one the other way round. */
+class SortChoice(
+    val current: PlaylistSort,
+    val descending: Boolean,
+    val onChoose: (PlaylistSort) -> Unit,
+    val onFlip: () -> Unit,
+)
 
 /** Where the Playlists tab can send the user. */
-class PlaylistsNav(val onOpenBasket: () -> Unit, val onOpenSubscriptions: () -> Unit, val onOpenLibrary: () -> Unit = {})
+class PlaylistsNav(
+    val onOpenBasket: () -> Unit,
+    val onOpenSubscriptions: () -> Unit,
+    val onOpenLibrary: () -> Unit = {},
+    /** Back to Home, as a tab change: the end of [PlaylistsUiState.returnHome]. */
+    val onReturnHome: () -> Unit = {},
+)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -249,6 +270,7 @@ private fun PlaylistsTopBar(
 ) {
     val drillDown = onBack != null
     TopAppBar(
+        colors = trobarTopAppBarColors(),
         modifier = Modifier.testTag("playlists_top_bar"),
         // The wordmark is the tab's title. A playlist opened on a phone is a
         // drill-down: back, and the icons, with its name on the page below,
@@ -271,7 +293,7 @@ private fun PlaylistsTopBar(
         },
         actions = {
             if (drillDown) DeviceSelector(shared, onChooseDevice)
-            if (sort != null) SortMenu(sort.current, sort.onChoose)
+            if (sort != null) SortMenu(sort)
             IconButton(onClick = nav.onOpenSubscriptions) {
                 Icon(Icons.Filled.AddLink, contentDescription = stringResource(R.string.subs_title))
             }
@@ -308,10 +330,13 @@ private fun PlaylistList(state: PlaylistsUiState, vm: PlaylistsViewModel, stage:
             horizontalArrangement = Arrangement.SpaceBetween,
             itemVerticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(
-                pluralStringResource(R.plurals.playlists_count, state.playlists.size, state.playlists.size),
-                style = MaterialTheme.typography.titleSmall,
-            )
+            // A count of a list that couldn't be read would be a guess.
+            if (state.listRead) {
+                Text(
+                    pluralStringResource(R.plurals.playlists_count, state.playlists.size, state.playlists.size),
+                    style = MaterialTheme.typography.titleSmall,
+                )
+            }
             if (state.canWrite) {
                 TextButton(onClick = { naming = true }, modifier = Modifier.testTag("playlist_new")) {
                     Text(stringResource(R.string.playlist_new))
@@ -326,13 +351,15 @@ private fun PlaylistList(state: PlaylistsUiState, vm: PlaylistsViewModel, stage:
                 }
             }
         }
+        state.offlineSince?.let { readAt -> OfflineLine(readAt, vm::load, "playlists_offline") }
         if (state.playlists.isEmpty()) {
             Text(
-                stringResource(R.string.playlists_empty), style = MaterialTheme.typography.bodyMedium,
+                stringResource(if (state.listRead) R.string.playlists_empty else R.string.playlists_unread),
+                style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.outline, modifier = Modifier.padding(16.dp),
             )
         }
-        LazyColumn(Modifier.fillMaxSize().testTag("playlist_list")) {
+        LazyColumn(Modifier.fillMaxSize().alpha(if (state.offlineSince != null) OFFLINE_ALPHA else 1f).testTag("playlist_list")) {
             itemsIndexed(state.playlists, key = { _, p -> p.id }) { i, p ->
                 // Between rows only: nothing above the first or below the last.
                 if (i > 0) HorizontalDivider(Modifier.padding(horizontal = 16.dp).testTag("playlist_divider"))
@@ -463,7 +490,7 @@ internal fun Glyph(provider: String?, name: String, size: Dp, tint: Color) {
 private fun Mark(text: String) {
     Surface(shape = MaterialTheme.shapes.small, color = MaterialTheme.colorScheme.surfaceVariant) {
         Text(
-            text, style = MaterialTheme.typography.labelSmall, maxLines = 1,
+            text, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
             color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
         )
     }
@@ -499,9 +526,12 @@ private fun PlaylistDetail(
         Modifier.fillMaxSize().onGloballyPositioned { drag.viewport = it.boundsInWindow() }.testTag("playlist_entries"),
         state = listState,
     ) {
+        // Its tracks from the phone's copy: why they can't be edited, and another try.
+        state.entriesCopyAt?.let { readAt -> item { OfflineLine(readAt, { vm.open(p.id) }, "playlist_entries_offline") } }
         item {
             Column(
-                Modifier.fillMaxWidth().stageOnDoubleTap(stageLabel) { from -> stage(p.id, from) }.padding(16.dp).testTag("playlist_summary"),
+                Modifier.fillMaxWidth().alpha(if (state.entriesCopyAt != null) OFFLINE_ALPHA else 1f)
+                    .stageOnDoubleTap(stageLabel) { from -> stage(p.id, from) }.padding(16.dp).testTag("playlist_summary"),
             ) {
                 // The page, not the top bar, carries the name, on every width.
                 PlaylistSummary(p, titleStyle = MaterialTheme.typography.titleLarge, wrapTitle = true)
@@ -578,13 +608,14 @@ private fun LazyListScope.entryRows(
             )
         } else {
             Row(
-                Modifier.fillMaxWidth()
+                Modifier.fillMaxWidth().alpha(if (state.entriesCopyAt != null) OFFLINE_ALPHA else 1f)
                     .then(if (tap != null) Modifier.clickable(role = Role.Button, onClick = tap) else Modifier)
                     .padding(horizontal = 16.dp, vertical = 8.dp).testTag("playlist_entry_${e.position}"),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                // The row's place, counted from 1: the server's positions start at 0.
                 Text(
-                    e.position.toString(), style = MaterialTheme.typography.labelMedium,
+                    (index + 1).toString(), style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.outline, modifier = Modifier.width(POSITION_WIDTH),
                 )
                 Column(Modifier.weight(1f)) { EntryLines(e) }
@@ -680,10 +711,19 @@ private fun syncedText(raw: String?): String =
     if (raw == null) stringResource(R.string.playlists_never_synced) else stringResource(R.string.playlists_synced, relativeTime(raw))
 
 /** A server timestamp (UTC, "2026-09-20 10:00:00") as "5 minutes ago" in the
- * phone's language; the server's own text when it cannot be read so. */
-internal fun relativeTime(raw: String): String = try {
+ * app's language; the server's own text when it cannot be read so. */
+@Composable
+internal fun relativeTime(raw: String): String {
+    val context = LocalContext.current
+    val locale = remember(context) { AppLanguage.locale(context) }
+    return relativeTime(raw, System.currentTimeMillis(), locale)
+}
+
+/** The same words as every other "ago" in the app: lower case mid-sentence,
+ * « Synchronisée il y a 4 jours », where DateUtils capitalised the French. */
+internal fun relativeTime(raw: String, nowMillis: Long, locale: Locale): String = try {
     val at = LocalDateTime.parse(raw.replace(' ', 'T')).toInstant(ZoneOffset.UTC).toEpochMilli()
-    DateUtils.getRelativeTimeSpanString(at, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS).toString()
+    relativeSyncTime(at, nowMillis, locale)
 } catch (ignored: DateTimeParseException) {
     raw
 }
@@ -716,13 +756,25 @@ private const val DETAIL_WEIGHT = 3f
 private val SPINNER_SIZE = 16.dp
 private val POSITION_WIDTH = 32.dp
 
-/** The list's order, behind an icon: the choice ticked. */
+/** The list's order, behind an icon with the direction beside it: the
+ * choice ticked and its direction shown; the chosen one again turns it
+ * round, another starts in its natural direction. */
 @Composable
-private fun SortMenu(sort: PlaylistSort, onSort: (PlaylistSort) -> Unit) {
+private fun SortMenu(sort: SortChoice) {
     var open by remember { mutableStateOf(false) }
+    val description = stringResource(
+        if (sort.descending) R.string.playlists_sort_state_descending else R.string.playlists_sort_state_ascending,
+        stringResource(sort.current.label),
+    )
     Box {
-        IconButton(onClick = { open = true }) {
-            Icon(Icons.AutoMirrored.Filled.Sort, contentDescription = stringResource(R.string.playlists_sort))
+        IconButton(
+            onClick = { open = true },
+            modifier = Modifier.semantics { contentDescription = description },
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.AutoMirrored.Filled.Sort, contentDescription = null)
+                Icon(directionIcon(sort.descending), contentDescription = null, modifier = Modifier.size(SORT_ARROW_SIZE))
+            }
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             Text(
@@ -732,12 +784,32 @@ private fun SortMenu(sort: PlaylistSort, onSort: (PlaylistSort) -> Unit) {
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
             )
             PlaylistSort.entries.forEach { option ->
+                val chosen = option == sort.current
                 DropdownMenuItem(
                     text = { Text(stringResource(option.label)) },
-                    leadingIcon = { RadioButton(selected = option == sort, onClick = null) },
-                    onClick = { onSort(option); open = false },
+                    leadingIcon = { RadioButton(selected = chosen, onClick = null) },
+                    trailingIcon = if (chosen) {
+                        {
+                            Icon(
+                                directionIcon(sort.descending),
+                                contentDescription = stringResource(
+                                    if (sort.descending) R.string.playlists_sort_descending else R.string.playlists_sort_ascending,
+                                ),
+                            )
+                        }
+                    } else {
+                        null
+                    },
+                    onClick = {
+                        if (chosen) sort.onFlip() else sort.onChoose(option)
+                        open = false
+                    },
                 )
             }
         }
     }
 }
+
+private fun directionIcon(descending: Boolean) = if (descending) Icons.Filled.ArrowDownward else Icons.Filled.ArrowUpward
+
+private val SORT_ARROW_SIZE = 14.dp

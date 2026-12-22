@@ -11,7 +11,6 @@ import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -24,7 +23,7 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class ChoiceRowTest {
     @get:Rule
-    val compose = createComposeRule()
+    val compose = composeRule()
 
     private val options =
         listOf("ask" to "Ask me", "resync" to "Re-sync", "leave" to "Leave deleted")

@@ -35,6 +35,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
@@ -50,14 +51,12 @@ internal val LocalDeviceProfile = staticCompositionLocalOf<DeviceProfile?> { nul
  * Settings takes effect at once; nothing shows until the choice is read,
  * rather than one mode flashing before the other. */
 @Composable
-fun PairedApp(
+internal fun PairedApp(
     pairing: Prefs.Pairing,
     treeUri: String,
-    onServerUrlChanged: (String) -> Unit,
-    onFolderChanged: (Uri) -> Unit,
-    onUnpair: () -> Unit,
-    onReEnroll: () -> Unit,
+    host: HostActions,
     sharedLink: SharedLinkIn = SharedLinkIn(null) {},
+    localNetworkAsk: LocalNetworkAskIn = LocalNetworkAskIn(false) {},
 ) {
     val context = LocalContext.current
     val device = LocalDeviceProfile.current ?: remember { DeviceProfile.of(context) }
@@ -65,10 +64,8 @@ fun PairedApp(
     val current = choice ?: return
     CompositionLocalProvider(LocalDeviceProfile provides device) {
         when (resolveAppMode(current, device)) {
-            AppMode.SIMPLE -> SimpleShell(
-                pairing, treeUri, HostActions(onServerUrlChanged, onFolderChanged, onUnpair, onReEnroll), sharedLink,
-            )
-            AppMode.FULL -> AppShell(pairing, treeUri, onServerUrlChanged, onFolderChanged, onUnpair, onReEnroll, sharedLink)
+            AppMode.SIMPLE -> SimpleShell(pairing, treeUri, host, sharedLink, localNetworkAsk)
+            AppMode.FULL -> AppShell(pairing, treeUri, host, sharedLink, localNetworkAsk)
         }
     }
 }
@@ -85,10 +82,14 @@ internal fun SimpleShell(
     treeUri: String,
     host: HostActions,
     sharedLink: SharedLinkIn = SharedLinkIn(null) {},
+    localNetworkAsk: LocalNetworkAskIn = LocalNetworkAskIn(false) {},
+    nav: NavHostController = rememberNavController(),
 ) {
-    val nav = rememberNavController()
     val backStack by nav.currentBackStackEntryAsState()
     TakeSharedLink(nav, ready = backStack != null, sharedLink)
+    // The banner is at the top of the Sync screen.
+    TakeLocalNetworkAsk(ready = backStack != null, localNetworkAsk) { nav.popBackStack(Routes.SYNC, inclusive = false) }
+    TakeMissingQuestion(nav, ready = backStack != null)
     val probe = rememberServerProbe(pairing)
     val syncStatus = rememberSyncStatus()
     NavHost(navController = nav, startDestination = Routes.SYNC) {
@@ -96,12 +97,24 @@ internal fun SimpleShell(
             SimpleSyncScreen(pairing, treeUri, probe, syncStatus, onOpenSettings = { nav.navigate(Routes.SETTINGS) })
         }
         composable(Routes.SETTINGS) {
+            PlainBack(nav)
             SettingsTab(pairing, treeUri, probe, syncStatus = null, nav = nav, host = host, onBack = { nav.popBackStack() })
         }
         composable(Routes.ABOUT) {
+            PlainBack(nav)
             AboutScreen(onBack = { nav.popBackStack() })
         }
+        // Settings is the same screen as Full mode's, so its rows lead to the same places.
+        composable(Routes.SERVER_NOTIFICATIONS) {
+            PlainBack(nav)
+            ServerNotificationsScreen(pairing = pairing, onBack = { nav.popBackStack() })
+        }
+        composable(Routes.SCROBBLING) {
+            PlainBack(nav)
+            ScrobbleOtherAppsScreen(pairing = pairing, onBack = { nav.popBackStack() })
+        }
         subscriptionsRoute(pairing, nav)
+        missingAskRoute(pairing, nav)
     }
 }
 
@@ -135,6 +148,7 @@ private fun SimpleSyncScreen(
     Scaffold(
         topBar = {
             TopAppBar(
+                colors = trobarTopAppBarColors(),
                 title = { TrobarWordmarkTitle() },
                 actions = {
                     IconButton(onClick = onOpenSettings, modifier = Modifier.testTag("open_settings")) {
@@ -157,7 +171,11 @@ private fun SimpleSyncScreen(
             ) {
                 // The server's state, when there is one to tell; a tap leads to
                 // Settings, which shows the repair screen.
-                if (probe.state != ConnState.OK) SyncIndicator(syncStatus, probe.state, onOpen = onOpenSettings)
+                if (probe.state == ConnState.NEEDS_LOCAL_NETWORK) {
+                    LocalNetworkBanner(onGranted = probe::retry)
+                } else if (probe.state != ConnState.OK) {
+                    SyncIndicator(syncStatus, probe.state, onOpen = onOpenSettings)
+                }
                 SyncStatusCard(pairing, syncStatus)
                 // Only when due: an empty child would still take a gap.
                 if (thanksCardShown) ThanksCardIfDue()

@@ -26,6 +26,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 
 /** The three album grids of the Home dashboard. Each loads its own list
  * and shows it deduplicated against its siblings' shown lists (the
@@ -176,8 +177,11 @@ private fun AlbumGridCard(
             url = url, contentDescription = null, pairing = covers.pairing,
             modifier = Modifier.fillMaxWidth().aspectRatio(1f),
         )
-        Text(card.album, style = MaterialTheme.typography.bodySmall, maxLines = 1)
-        Text(card.artist, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.outline, maxLines = 1)
+        Text(card.album, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(
+            card.artist, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.outline,
+            maxLines = 1, overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 

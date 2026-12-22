@@ -97,6 +97,8 @@ class WidgetClients(
     val app: AppApiClient,
     /** The header's device, for a widget about what is on it. */
     val destination: () -> AppDevice? = { null },
+    /** The server's App API level, as last probed; 0 when unknown. */
+    val appApiLevel: suspend () -> Int = { 0 },
 )
 
 interface Widget {

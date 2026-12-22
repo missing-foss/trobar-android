@@ -5,7 +5,6 @@ package org.missing_foss.trobar
 import androidx.activity.ComponentActivity
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -36,7 +35,7 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class SyncNotificationTest {
     @get:Rule
-    val compose = createAndroidComposeRule<ComponentActivity>()
+    val compose = androidComposeRule<ComponentActivity>()
 
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
     private lateinit var server: MockWebServer
@@ -54,8 +53,12 @@ class SyncNotificationTest {
         server.shutdown()
     }
 
-    // The server-owned settings have an "Off" of their own.
-    private fun offRow() = compose.onNode(hasText("Off") and !hasAnyAncestor(hasTestTag("server_owned_settings")))
+    // The server-owned settings and the server notifications row have an "Off" of their own.
+    private fun offRow() = compose.onNode(
+        hasText("Off") and !hasAnyAncestor(hasTestTag("server_owned_settings")) and
+            !hasAnyAncestor(hasTestTag("server_notifications_row")) and
+            !hasAnyAncestor(hasTestTag("scrobble_row")),
+    )
 
     private fun setScreen(allowed: () -> Boolean, opened: MutableList<Unit> = mutableListOf()) {
         compose.setContent {
@@ -72,6 +75,12 @@ class SyncNotificationTest {
                     onUnpair = {},
                 )
             } }
+        }
+        // The server-owned settings arrive after the first frame, above the
+        // notification row: wait for them, or a scroll and a click can land
+        // before the row moves down and miss it.
+        compose.waitUntil(timeoutMillis = UI_WAIT_MS) {
+            compose.onAllNodes(hasTestTag("server_owned_settings")).fetchSemanticsNodes().isNotEmpty()
         }
     }
 

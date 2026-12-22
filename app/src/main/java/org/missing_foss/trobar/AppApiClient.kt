@@ -61,7 +61,11 @@ data class DeviceUsage(val usedBytes: Long, val maxSizeBytes: Long?, val trackCo
 
 data class Selection(val id: Long, val type: String, val target: String, val createdAt: String,
                      val createdByUsername: String, val deviceIds: List<Long>, val title: String? = null,
-                     val wholeAlbumTracks: Int? = null, val appearsOn: SelectionAppearsOn? = null)
+                     val wholeAlbumTracks: Int? = null, val appearsOn: SelectionAppearsOn? = null,
+                     /** How many of its tracks each device left deleted (the missing
+                      * files question's "remove from sync"), by device id; only the
+                      * devices with any. Empty from a server that doesn't say. */
+                     val excludedByDevice: Map<Long, Int> = emptyMap())
 
 /** An album selection of one artist's tracks on someone else's album. */
 data class SelectionAppearsOn(val tracks: Int, val of: Int)
@@ -95,10 +99,22 @@ const val APP_API_ALBUM_TRACKS = 5
  * shows what it always did, by track artist. */
 const val APP_API_ALBUM_ARTISTS = 6
 
+/** The artist list as the Library shows it at App API [level]: by album
+ * artist from [APP_API_ALBUM_ARTISTS], by track artist below. Home's Library
+ * widget counts this same list, so the two agree: the album-artist list also
+ * holds the artists credited only as an album's artist, so it can be the
+ * longer one. */
+fun AppApiClient.listedArtists(level: Int): List<LibraryArtist> =
+    if (level >= APP_API_ALBUM_ARTISTS) albumArtists() else libraryArtists()
+
 /** The level from which Recently added, Recently released and Suggestions
  * leave out the albums already selected for the phone asking. Below it they
  * include them, and a change of selections gives no reason to read them again. */
 const val APP_API_HOME_LEAVES_OUT_THIS_PHONE = 7
+
+/** The level that brought the account's notifications (the web bell's
+ * list, already in words). Below it the app shows none and posts none. */
+const val APP_API_NOTIFICATIONS = 9
 
 private fun parseAlbums(json: String): List<LibraryAlbum> {
     val arr = JSONArray(json)
@@ -277,6 +293,9 @@ class AppApiClient(context: Context, private val serverUrl: String, private val 
                 title = o.stringOrNull("title"),
                 wholeAlbumTracks = o.intOrNull("album_tracks"),
                 appearsOn = o.optJSONObject("appears_on")?.let { SelectionAppearsOn(it.optInt("tracks"), it.optInt("of")) },
+                excludedByDevice = o.optJSONObject("excluded_by_device")?.let { m ->
+                    m.keys().asSequence().mapNotNull { k -> k.toLongOrNull()?.let { it to m.optInt(k) } }.filter { it.second > 0 }.toMap()
+                }.orEmpty(),
             )
         }
     }

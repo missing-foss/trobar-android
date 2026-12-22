@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package org.missing_foss.trobar
 
+import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -18,6 +20,7 @@ import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -43,12 +46,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -82,6 +87,7 @@ fun BasketScreen(
 ) {
     val context = LocalContext.current
     val state by vm.state.collectAsState()
+    val devices = shared.state.collectAsState().value.devices
     val snackbar = remember { SnackbarHostState() }
     var confirmClear by remember { mutableStateOf(false) }
     val art = remember(pairing) { BasketArt(pairing, AppApiClient(context, pairing.serverUrl, pairing.token)) }
@@ -99,35 +105,36 @@ fun BasketScreen(
         topBar = { BasketTopBar(state.itemCount, onBack, onClear = { confirmClear = true }) },
         snackbarHost = { SnackbarHost(snackbar) },
     ) { innerPadding ->
-        Box(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
-            when {
-                state.loading && state.sections.isEmpty() -> CircularProgressIndicator(Modifier.align(Alignment.Center))
-                state.sections.isEmpty() -> Text(
-                    stringResource(R.string.basket_empty),
-                    style = MaterialTheme.typography.bodyLarge,
-                    modifier = Modifier.align(Alignment.Center).padding(32.dp),
-                )
-                else -> LazyColumn(modifier = Modifier.fillMaxSize()) {
-                    state.sections.forEach { section ->
-                        item(key = "device-${section.device.id}") {
-                            SectionHeader(section, isThisPhone = section.device.id == state.thisDeviceId, onSend = { vm.send(section) })
+        Column(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
+            state.offlineSince?.let { readAt -> OfflineLine(readAt, vm::load, "basket_offline") }
+            Box(modifier = Modifier.fillMaxSize().alpha(if (state.offlineSince != null) OFFLINE_ALPHA else 1f)) {
+                when {
+                    state.loading && state.sections.isEmpty() -> CircularProgressIndicator(Modifier.align(Alignment.Center))
+                    state.sections.isEmpty() -> EmptyBasket(pairing, shared, onSyncNow, Modifier.fillMaxSize())
+                    else -> LazyColumn(modifier = Modifier.fillMaxSize()) {
+                        state.sections.forEach { section ->
+                            item(key = "device-${section.device.id}") {
+                                SectionHeader(section, isThisPhone = section.device.id == state.thisDeviceId, onSend = { vm.send(section) },
+                                    sending = section.device.id in state.sending,
+                                    devices = devices, onMove = { vm.moveTo(section, it) })
+                            }
+                            items(section.items, key = { "item-${section.device.id}-${it.id}" }) { item ->
+                                BasketRow(
+                                    item = item,
+                                    deviceName = section.device.name,
+                                    art = art,
+                                    onUnstage = { vm.unstage(item.id, section.device.id) },
+                                    onRemove = { vm.removeItem(item.id) },
+                                )
+                            }
+                            item { HorizontalDivider() }
                         }
-                        items(section.items, key = { "item-${section.device.id}-${it.id}" }) { item ->
-                            BasketRow(
-                                item = item,
-                                deviceName = section.device.name,
-                                art = art,
-                                onUnstage = { vm.unstage(item.id, section.device.id) },
-                                onRemove = { vm.removeItem(item.id) },
-                            )
-                        }
-                        item { HorizontalDivider() }
-                    }
-                    // How sending works, behind an info icon where the footer was. Not in
-                    // the top bar: at 320 dp and 2.0x it squeezed the title mid-word.
-                    item {
-                        Box(Modifier.fillMaxWidth().padding(horizontal = 8.dp), contentAlignment = Alignment.CenterEnd) {
-                            InfoButton(about = stringResource(R.string.basket_title), text = stringResource(R.string.basket_footer))
+                        // How sending works, behind an info icon where the footer was. Not in
+                        // the top bar: at 320 dp and 2.0x it squeezed the title mid-word.
+                        item {
+                            Box(Modifier.fillMaxWidth().padding(horizontal = 8.dp), contentAlignment = Alignment.CenterEnd) {
+                                InfoButton(about = stringResource(R.string.basket_title), text = stringResource(R.string.basket_footer))
+                            }
                         }
                     }
                 }
@@ -208,6 +215,7 @@ internal fun SendOutcomeEffect(
 @Composable
 private fun BasketTopBar(itemCount: Int, onBack: () -> Unit, onClear: () -> Unit) {
     TopAppBar(
+        colors = trobarTopAppBarColors(),
         title = {
             Text(
                 if (itemCount == 0) stringResource(R.string.basket_title)
@@ -229,20 +237,55 @@ private fun BasketTopBar(itemCount: Int, onBack: () -> Unit, onClear: () -> Unit
  * button: on a phone on its own line, since a device name is the user's
  * own and can be long; beside them on a wider window. The name gives way
  * (ellipsised) before the marker does. The button's label is short, its
- * accessibility label names the device. */
+ * accessibility label names the device. While [sending], the button keeps
+ * its size and name, shows a small progress ring in place of its label,
+ * says it is sending; the view model drops further taps. */
 @Composable
-private fun SectionHeader(section: BasketSection, isThisPhone: Boolean, onSend: () -> Unit) {
+private fun SectionHeader(
+    section: BasketSection,
+    isThisPhone: Boolean,
+    onSend: () -> Unit,
+    sending: Boolean = false,
+    devices: List<AppDevice> = emptyList(),
+    onMove: (Long) -> Unit = {},
+) {
+    var moving by remember { mutableStateOf(false) }
+    val others = devices.filter { it.id != section.device.id }
     val compact = isCompactWidth()
     val sendDescription = stringResource(R.string.basket_send_device, section.device.name)
+    val sendingState = stringResource(R.string.basket_sending)
     val send = @Composable {
-        Button(onClick = onSend, modifier = Modifier.semantics { contentDescription = sendDescription }) {
-            Text(stringResource(R.string.basket_send), modifier = Modifier.clearAndSetSemantics {})
+        Button(
+            onClick = onSend, // a tap while sending is dropped by the view model
+            modifier = Modifier.semantics {
+                contentDescription = sendDescription
+                if (sending) stateDescription = sendingState
+            },
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                // The label stays, unseen, so the button keeps its width.
+                Text(
+                    stringResource(R.string.basket_send),
+                    modifier = Modifier.alpha(if (sending) 0f else 1f).clearAndSetSemantics {},
+                )
+                if (sending) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(18.dp).testTag("basket_sending"),
+                        color = LocalContentColor.current,
+                        strokeWidth = 2.dp,
+                    )
+                }
+            }
         }
     }
     Column(modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 4.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(modifier = Modifier.weight(1f)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                // The device's name changes it: the section's items follow to the one chosen.
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = if (others.isEmpty()) Modifier else Modifier.clickable { moving = true }.testTag("basket_section_device"),
+                ) {
                     Text(
                         section.device.name, style = MaterialTheme.typography.titleMedium,
                         maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false),
@@ -252,9 +295,21 @@ private fun SectionHeader(section: BasketSection, isThisPhone: Boolean, onSend: 
                             stringResource(R.string.basket_this_phone),
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.primary,
-                            maxLines = 1,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.padding(start = 8.dp),
                         )
+                    }
+                    if (others.isNotEmpty()) {
+                        Icon(Icons.Filled.ArrowDropDown, contentDescription = stringResource(R.string.basket_change_target))
+                    }
+                    DropdownMenu(expanded = moving, onDismissRequest = { moving = false }) {
+                        others.forEach { device ->
+                            DropdownMenuItem(
+                                text = { Text(device.name) },
+                                leadingIcon = { DeviceIcon(device.icon, device.deviceType, contentDescription = null) },
+                                onClick = { moving = false; onMove(device.id) },
+                            )
+                        }
                     }
                 }
                 Text(

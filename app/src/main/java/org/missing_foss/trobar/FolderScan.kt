@@ -16,6 +16,9 @@ data class FolderScan(
     val foreignBytes: Long,
     val foreignFileCount: Int,
     val directoriesQueried: Int,
+    /** Each of those files, by its path relative to the folder, for the
+     * offer to delete them (Settings' "Offer them for deletion"). */
+    val foreignFiles: List<ReplacedFileInfo> = emptyList(),
 )
 
 /** Bytes of music sitting in the sync folder that Trobar did not put there.
@@ -48,6 +51,15 @@ data class FolderScan(
  * empty one are different claims, and the server keeps them apart.
  */
 fun scanForeignAudio(context: Context, treeUri: Uri, managedPaths: Set<String>): FolderScan? {
+    if (treeUri.scheme == "file") {
+        // A plain directory, as the tests use: listed directly, the path
+        // itself standing in for the document id.
+        val root = java.io.File(treeUri.path ?: return null)
+        if (!root.isDirectory) return null
+        return walkForeignAudio(root.path, managedPaths) { dir ->
+            java.io.File(dir).listFiles()?.map { ChildEntry(it.path, it.name, it.isDirectory, if (it.isDirectory) 0L else it.length()) }
+        }
+    }
     val rootId = try {
         DocumentsContract.getTreeDocumentId(treeUri)
     } catch (ignored: IllegalArgumentException) {
@@ -84,8 +96,8 @@ internal fun walkForeignAudio(
     listChildren: (String) -> List<ChildEntry>?,
 ): FolderScan {
     var bytes = 0L
-    var files = 0
     var queries = 0
+    val found = mutableListOf<ReplacedFileInfo>()
 
     val pending = ArrayDeque<Pair<String, String>>()  // documentId to relative prefix
     pending.add(rootId to "")
@@ -105,11 +117,11 @@ internal fun walkForeignAudio(
                 pending.add(child.documentId to path)
             } else if (isForeignAudio(child.name, path, managedPaths)) {
                 bytes += child.size
-                files++
+                found.add(ReplacedFileInfo(path, child.size))
             }
         }
     }
-    return FolderScan(bytes, files, queries)
+    return FolderScan(bytes, found.size, queries, found)
 }
 
 private const val COL_ID = 0

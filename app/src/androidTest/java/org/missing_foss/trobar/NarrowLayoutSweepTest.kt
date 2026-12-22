@@ -23,7 +23,6 @@ import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isHeading
-import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToIndex
@@ -59,7 +58,7 @@ import java.util.Locale
 @RunWith(AndroidJUnit4::class)
 class NarrowLayoutSweepTest {
     @get:Rule
-    val compose = createAndroidComposeRule<ComponentActivity>()
+    val compose = androidComposeRule<ComponentActivity>()
 
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
     private lateinit var server: MockWebServer
@@ -156,10 +155,7 @@ class NarrowLayoutSweepTest {
                         AppShell(
                             pairing = pairing,
                             treeUri = "content://test/tree",
-                            onServerUrlChanged = {},
-                            onFolderChanged = {},
-                            onUnpair = {},
-                            onReEnroll = {},
+                            host = HostActions({}, {}, {}, {}),
                             sharedLink = SharedLinkIn(null) {},
                         )
                     }

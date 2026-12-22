@@ -73,8 +73,14 @@ fun ThanksCard(onDone: () -> Unit, onSupport: () -> Unit, modifier: Modifier = M
             ) {
                 Text(
                     buildAnnotatedString {
-                        append(stringResource(R.string.thanks_card_thank))
-                        append(' ')
+                        // The plain part, then the accented one. A language
+                        // that says it in one word ("Merci") leaves the plain
+                        // part empty, so there is no space inside the word.
+                        val plain = stringResource(R.string.thanks_card_thank)
+                        if (plain.isNotEmpty()) {
+                            append(plain)
+                            append(' ')
+                        }
                         withStyle(SpanStyle(color = MaterialTheme.colorScheme.secondary)) {
                             append(stringResource(R.string.thanks_card_you))
                         }

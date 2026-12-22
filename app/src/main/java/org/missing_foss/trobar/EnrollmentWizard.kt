@@ -2,11 +2,20 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package org.missing_foss.trobar
 
+import android.net.Uri
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.WindowInsets
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxSize
@@ -22,6 +31,8 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.foundation.layout.Row
+import androidx.compose.material3.Card
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -108,7 +119,12 @@ fun EnrollmentWizard(onEnrolled: (String, String) -> Unit, initialServerUrl: Str
         }
     }
 
-    fun enroll(name: String, spaceGb: String, transcode: String) {
+    // Android 17: a server on the local network needs the local-network
+    // permission. Asked here, only when the server is on it (LocalNetwork).
+    var localNet by remember { mutableStateOf(LocalNetStep.NONE) }
+    var pending by remember { mutableStateOf<Triple<String, String, String>?>(null) }
+
+    fun doEnroll(name: String, spaceGb: String, transcode: String) {
         scope.launch {
             enrolling = true
             error = null
@@ -122,9 +138,33 @@ fun EnrollmentWizard(onEnrolled: (String, String) -> Unit, initialServerUrl: Str
                 }
                 onEnrolled(serverUrl.trim(), result.token)
             } catch (e: Exception) {
-                error = e.message ?: context.getString(R.string.enroll_failed_generic)
+                error = requestFailure("enrolling", e, context::getString)
             }
             enrolling = false
+        }
+    }
+
+    val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        val args = pending
+        if (granted && args != null) {
+            localNet = LocalNetStep.NONE
+            pending = null
+            doEnroll(args.first, args.second, args.third)
+        } else {
+            localNet = LocalNetStep.REFUSED
+        }
+    }
+
+    fun enroll(name: String, spaceGb: String, transcode: String) {
+        scope.launch {
+            val host = Uri.parse(serverUrl.trim()).host.orEmpty()
+            val ask = host.isNotEmpty() && withContext(Dispatchers.IO) { LocalNetwork.mustAsk(context, host) }
+            if (ask) {
+                pending = Triple(name, spaceGb, transcode)
+                localNet = LocalNetStep.WHY
+            } else {
+                doEnroll(name, spaceGb, transcode)
+            }
         }
     }
 
@@ -134,6 +174,9 @@ fun EnrollmentWizard(onEnrolled: (String, String) -> Unit, initialServerUrl: Str
             modifier = Modifier
                 .align(Alignment.CenterHorizontally)
                 .then(adaptiveContentWidth())
+                // Above the keyboard and the navigation bar (the app draws
+                // edge to edge), so Continue can be scrolled to while typing.
+                .windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars).only(WindowInsetsSides.Bottom))
                 .padding(24.dp)
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -147,7 +190,10 @@ fun EnrollmentWizard(onEnrolled: (String, String) -> Unit, initialServerUrl: Str
                         // another activity, which below API 33 never sees the
                         // in-app language choice (AppLanguage).
                         scanLauncher.launch(
-                            ScanOptions().setOrientationLocked(false).setPrompt(context.getString(R.string.scan_qr_prompt)),
+                            ScanOptions()
+                                .setCaptureActivity(TrobarCaptureActivity::class.java)
+                                .setOrientationLocked(false)
+                                .setPrompt(context.getString(R.string.scan_qr_prompt)),
                         )
                     },
                     message = qrMessage,
@@ -162,6 +208,13 @@ fun EnrollmentWizard(onEnrolled: (String, String) -> Unit, initialServerUrl: Str
                     onContinue = { error = null; showDetails = true },
                 )
             } else {
+                if (localNet != LocalNetStep.NONE) {
+                    val ask = { permissionLauncher.launch(LocalNetwork.PERMISSION) }
+                    LocalNetworkCard(
+                        refused = localNet == LocalNetStep.REFUSED,
+                        onContinue = ask, onOpenSettings = { openAppSettings(context) }, onTryAgain = ask,
+                    )
+                }
                 DetailsStep(
                     error = error, enrolling = enrolling,
                     onEnroll = { name, spaceGb, transcode -> enroll(name, spaceGb, transcode) },
@@ -323,3 +376,39 @@ private fun ColumnScope.DetailsStep(
 private const val ENROLL_CODE_LENGTH = 8
 private val CODE_BOX_HEIGHT = 44.dp
 private val CODE_BOX_GAP = 4.dp
+
+/** Where the enrollment stands on Android 17's local-network permission. */
+private enum class LocalNetStep { NONE, WHY, REFUSED }
+
+/** The reason before Android's own dialog, or, once refused, what stops
+ * working and how to allow it later. */
+@Composable
+internal fun LocalNetworkCard(refused: Boolean, onContinue: () -> Unit, onOpenSettings: () -> Unit, onTryAgain: () -> Unit) {
+    Card(modifier = Modifier.fillMaxWidth().testTag(if (refused) "local_network_refused" else "local_network_why")) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (!refused) {
+                Text(stringResource(R.string.local_network_title), style = MaterialTheme.typography.titleMedium)
+                Text(stringResource(R.string.local_network_why), style = MaterialTheme.typography.bodyMedium)
+                Button(onClick = onContinue) { Text(stringResource(R.string.local_network_continue)) }
+            } else {
+                Text(
+                    stringResource(R.string.local_network_refused_title),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.error,
+                )
+                Text(stringResource(R.string.local_network_refused_body), style = MaterialTheme.typography.bodyMedium)
+                Text(stringResource(R.string.local_network_refused_how), style = MaterialTheme.typography.bodySmall)
+                // Side by side when they fit, else one under the other: a
+                // squeezed button breaks its label mid-word ("Réessa / yer").
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.testTag("local_network_refused_buttons"),
+                ) {
+                    Button(onClick = onOpenSettings) { Text(stringResource(R.string.local_network_open_settings)) }
+                    OutlinedButton(onClick = onTryAgain) { Text(stringResource(R.string.local_network_try_again)) }
+                }
+            }
+        }
+    }
+}

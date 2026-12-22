@@ -21,16 +21,23 @@ import java.util.concurrent.atomic.AtomicReference
 
 data class SyncResult(
     val downloaded: Int, val deleted: Int, val failed: Int, val error: String? = null,
-    // only ever populated when missingFileBehavior is "ask": the
-    // caller (SyncWorker) persists these for the sync card in Settings to surface, since
-    // this run deliberately didn't act on them itself.
+    // only ever populated when missingFileBehavior is "ask" or
+    // [SyncEngine.MISSING_ASK_FIRST]: the caller (SyncWorker) persists these
+    // for the person to answer, since this run deliberately didn't act on
+    // them itself.
     val missingTracks: List<TrackRef> = emptyList(),
+    // Tracks found missing at the start that this run downloaded again, and
+    // that are still not where they should be once it has: looked for afresh
+    // after the downloads, not from the listing taken before them.
+    val stillMissing: List<TrackRef> = emptyList(),
     // Bytes of music in the sync folder that Trobar did not put there --
     // what the server's size limit is a limit on, alongside our own files.
     // NULL MEANS NOT MEASURED, never zero: a folder nobody could read and
     // an empty one are different claims, and the caller must not flatten
     // them by defaulting this to 0 on the way out.
     val foreignBytes: Long? = null,
+    // Each of those files, with its size; null exactly when foreignBytes is.
+    val foreignFiles: List<ReplacedFileInfo>? = null,
     // The server refused this device's token (401): only re-enrolling
     // fixes it, so the caller must not retry. `error` says so in the same
     // words as the connection indicator.
@@ -46,7 +53,32 @@ data class SyncResult(
     // What went wrong, track by track, up to MAX_REPORTED_FAILURES; `failed`
     // is the whole count.
     val failures: List<SyncFailure> = emptyList(),
+    // Tracks no longer on the server: their files left its library. Those
+    // this phone still holds (the person keeps or deletes them), and those it
+    // has no copy of, a download that answered 404 among them (forgotten).
+    val goneHeld: List<TrackDeleteRef> = emptyList(),
+    val goneNoCopy: List<TrackDeleteRef> = emptyList(),
+    // The run stopped before any download or delete to ask about
+    // [missingTracks] first (Sync now, [SyncEngine.MISSING_ASK_FIRST]):
+    // nothing else in this result was measured.
+    val waitsForAnswer: Boolean = false,
+    // The tracks this run downloaded and acked, by id: what a confirmation
+    // of the notification's Download again counts.
+    val downloadedIds: Set<Long> = emptySet(),
 )
+
+/** The server's tracks no longer on it, split by whether this phone still
+ * has a copy, with the downloads that answered 404 added to those without.
+ * A track is in one list only. When the folder can't be read, its lookups
+ * find nothing, so every one counts as held: never offered as Forget them
+ * for a copy that may well be there. */
+internal fun splitGone(
+    gone: List<TrackDeleteRef>, notFound: List<TrackDeleteRef>, readable: Boolean = true, hasCopy: (String) -> Boolean,
+): Pair<List<TrackDeleteRef>, List<TrackDeleteRef>> {
+    val (held, noCopy) = if (readable) gone.partition { hasCopy(it.relativePath) } else gone to emptyList()
+    val known = gone.map { it.trackId }.toSet()
+    return held to (noCopy + notFound.filter { it.trackId !in known }).distinctBy { it.trackId }
+}
 
 /** One track this run could not download or remove, and why. */
 data class SyncFailure(val path: String, val reason: String)
@@ -61,8 +93,11 @@ const val MAX_REPORTED_FAILURES = 50
 // #40: `scanning` marks the recovery SAF tree-walk phase (before the first
 // pull), where `done` is a running count of audio files seen and `total` is 0
 // (indeterminate) — so the UI can say "Scanning your library…" instead of
-// showing a 0/0 sync.
-data class SyncProgress(val done: Int, val total: Int, val scanning: Boolean = false, val plan: SyncPlan? = null)
+// showing a 0/0 sync. `checking` marks the look for files deleted from the
+// phone, before anything is downloaded or deleted: Sync now can stop there
+// to ask, and "Sync in progress" would say a sync was under way.
+data class SyncProgress(val done: Int, val total: Int, val scanning: Boolean = false, val plan: SyncPlan? = null,
+                        val checking: Boolean = false)
 
 /** What the downloads need; a file already whole on disk needs nothing. */
 private fun neededBytes(changes: Changes, onDisk: (String) -> Long): Long = changes.toDownload.sumOf {
@@ -77,8 +112,77 @@ private fun neededBytes(changes: Changes, onDisk: (String) -> Long): Long = chan
 private fun syncPlan(queue: List<TrackRef>, changes: Changes, free: Long?, onDisk: (String) -> ListedFile?): SyncPlan? =
     if (queue.isEmpty()) null else SyncPlan(queue.size, neededBytes(changes) { onDisk(it)?.size ?: 0L }, free)
 
-private fun failureReason(context: Context, e: Exception): String =
-    e.message ?: context.getString(R.string.download_failed)
+/** Copies [input] (the server's answer) into [output] (the card or the
+ * phone): a failed write is a [StorageException], a failed read stays
+ * the request's own. Returns the bytes copied. */
+private fun copyToStorage(context: Context, input: java.io.InputStream, output: java.io.OutputStream): Long {
+    val buf = ByteArray(DEFAULT_BUFFER_SIZE)
+    var total = 0L
+    while (true) {
+        val n = input.read(buf)
+        if (n < 0) return total
+        try {
+            output.write(buf, 0, n)
+        } catch (e: IOException) {
+            throw StorageException(context.getString(R.string.file_write_failed), e)
+        }
+        total += n
+    }
+}
+
+/** A failure the app words itself (a file it couldn't create, an empty
+ * answer): its message is already a translated text. */
+internal class SyncMessageException(message: String) : IOException(message)
+
+/** The phone's own storage failed (a write, a delete), said in the app's
+ * words; [cause] is what the storage provider threw. Not a request: saying
+ * the server couldn't be reached would send the person the wrong way. */
+internal class StorageException(message: String, cause: Throwable) : IOException(message, cause)
+
+/** What a failed step of the sync says, never the exception's own text,
+ * which can name the server's address and ports: the app's own words for
+ * its own failures and the storage's, else [requestFailureText]. The
+ * exception goes to the log. */
+internal fun syncFailureText(context: Context, what: String, e: Throwable): String = when (e) {
+    is SyncMessageException, is StorageException -> {
+        Log.w("SyncEngine", "$what failed", e)
+        e.message ?: context.getString(R.string.download_failed)
+    }
+    else -> requestFailure(what, e, context::getString)
+}
+
+/** What [checkMissing] found and did: the changes to go on with (asked
+ * again after a resync), the tracks left for the person, and the ones
+ * set back to pending. */
+private class MissingCheck(val changes: Changes, val reported: List<TrackRef>, val resynced: List<TrackRef>)
+
+/** The tracks the server believes are here but aren't, handled by the
+ * missing-file setting. A track no longer on the server is never asked
+ * for again: it is the gone notice's, whether or not a copy is here. */
+private fun checkMissing(
+    api: ApiClient, changes: Changes, missingFileBehavior: String, isHere: (String) -> Boolean,
+): MissingCheck {
+    val goneIds = changes.gone.map { it.trackId }.toSet()
+    val missingTracks = changes.downloaded.filter { it.trackId !in goneIds && !isHere(it.relativePath) }
+    if (missingTracks.isEmpty()) return MissingCheck(changes, emptyList(), emptyList())
+    try {
+        when (missingFileBehavior) {
+            Prefs.MISSING_ALWAYS_RESYNC -> {
+                api.resolveMissingTracks(redownload = missingTracks.map { it.trackId }, exclude = emptyList())
+                // Picks up the newly-pending tracks in this same run; set
+                // back to pending even if that asking fails.
+                val again = try { api.getChanges() } catch (ignored: IOException) { changes }
+                return MissingCheck(again, emptyList(), missingTracks)
+            }
+            Prefs.MISSING_ALWAYS_EXCLUDE -> {
+                api.resolveMissingTracks(redownload = emptyList(), exclude = missingTracks.map { it.trackId })
+            }
+            // "ask" and SyncEngine.MISSING_ASK_FIRST: surfaced, not acted on here
+            else -> return MissingCheck(changes, missingTracks, emptyList())
+        }
+    } catch (ignored: IOException) { /* best-effort: try again next sync */ }
+    return MissingCheck(changes, emptyList(), emptyList())
+}
 
 /** Applies a server-computed diff (see ApiClient.getChanges) onto the SAF
  * tree the user picked. The server is the source of truth for what should
@@ -96,6 +200,7 @@ object SyncEngine {
     private const val DOWNLOAD_RETRIES = 2
     // #29: HTTP 206 Partial Content — the only response we may safely append to.
     private const val HTTP_PARTIAL_CONTENT = 206
+    private const val HTTP_NOT_FOUND = 404
     // A download is written beside its track, to the track's name plus
     // this, and renamed over it once whole. Typed as plain bytes so a
     // provider doesn't add an audio extension to the part's name.
@@ -115,6 +220,12 @@ object SyncEngine {
     // than as an error.
     private val AUDIO_EXTENSIONS = AUDIO_FILE_EXTENSIONS
     private const val TAG = "SyncEngine"
+
+    /** What Sync now does under "ask": find the missing tracks and stop
+     * before downloading or deleting anything, so the person answers about
+     * them first and the sync starts after ([SyncResult.waitsForAnswer]).
+     * Not a setting's value: the worker picks it for a manual run. */
+    const val MISSING_ASK_FIRST = "ask_first"
 
     suspend fun run(
         context: Context,
@@ -156,7 +267,6 @@ object SyncEngine {
         // scoped to exactly the tracks the server already believes are
         // here, same order of cost as the download/delete loops below, not
         // a full library scan.
-        val reportedMissing = mutableListOf<TrackRef>()
         // Cached lookups: SAF's findFile() lists the whole directory on every
         // call, and this check touches every downloaded track (thousands) —
         // uncached, the pre-download phase took minutes of silent local I/O
@@ -177,20 +287,15 @@ object SyncEngine {
             return cachedEntries(dir)[parts.last()]
         }
         fun findLocalFileCached(relativePath: String): DocumentFile? = findLocalEntryCached(relativePath)?.file
-        val missingTracks = changes.downloaded.filter { findLocalEntryCached(it.relativePath) == null }
-        if (missingTracks.isNotEmpty()) {
-            try {
-                when (missingFileBehavior) {
-                    Prefs.MISSING_ALWAYS_RESYNC -> {
-                        api.resolveMissingTracks(redownload = missingTracks.map { it.trackId }, exclude = emptyList())
-                        changes = api.getChanges() // pick up the newly-pending tracks in this same run
-                    }
-                    Prefs.MISSING_ALWAYS_EXCLUDE -> {
-                        api.resolveMissingTracks(redownload = emptyList(), exclude = missingTracks.map { it.trackId })
-                    }
-                    else -> reportedMissing.addAll(missingTracks) // "ask" — surfaced via SyncResult, not acted on here
-                }
-            } catch (ignored: IOException) { /* best-effort — try again next sync */ }
+        onProgress(SyncProgress(0, 0, checking = true))
+        val missing = checkMissing(api, changes, missingFileBehavior) { findLocalEntryCached(it) != null }
+        changes = missing.changes
+        // Reported for the person to decide ("ask"), and what this run set
+        // back to pending, to look for again at its end.
+        val reportedMissing = missing.reported
+        val resyncedMissing = missing.resynced
+        if (missingFileBehavior == MISSING_ASK_FIRST && reportedMissing.isNotEmpty()) {
+            return@coroutineScope SyncResult(0, 0, 0, missingTracks = reportedMissing, waitsForAnswer = true)
         }
 
         // Before the space check, so what they held counts as free.
@@ -210,6 +315,8 @@ object SyncEngine {
         val changed = java.util.concurrent.ConcurrentLinkedQueue<String>()
         val firstError = AtomicReference<String?>(shortfall)
         val failures = java.util.concurrent.ConcurrentLinkedQueue<SyncFailure>()
+        val tally = DownloadTally(downloaded, failed, firstError, diskFull, changed, failures)
+        val notFound = tally.notFound
         onProgress(SyncProgress(0, total, plan = syncPlan(queue, changes, freeSpaceOf(context, treeUri), ::findLocalEntryCached)))
 
         // Two (or more) tracks from the same album would otherwise race to
@@ -222,25 +329,36 @@ object SyncEngine {
         val downloadJobs = queue.map { track ->
             async(Dispatchers.IO) {
                 semaphore.withPermit {
-                    downloadAndAck(context, api, root, track, dirMutex,
-                        DownloadTally(downloaded, failed, firstError, diskFull, changed, failures))
+                    downloadAndAck(context, api, root, track, dirMutex, tally)
                     onProgress(SyncProgress(done.incrementAndGet(), total))
                 }
             }
         }
         downloadJobs.awaitAll()
+        // Downloaded again, and there now? A fresh walk, not the listing above.
+        // One whose download answered 404 is no longer on the server: said as
+        // such (goneNoCopy below), not as still missing.
+        // Looked for under the name it was downloaded to: set back to
+        // pending, a track is named as a new delivery would be, which can
+        // differ from the name it was delivered under before (a naming rule
+        // that changed since, such as a disc prefix dropped).
+        val notFoundIds = notFound.map { it.trackId }.toSet()
+        val downloadedAs = changes.toDownload.associate { it.trackId to it.relativePath }
+        val stillMissing = resyncedMissing
+            .map { ref -> downloadedAs[ref.trackId]?.let { ref.copy(relativePath = it) } ?: ref }
+            .filter { it.trackId !in notFoundIds && findLocalFile(root, it.relativePath) == null }
 
         // Deletes are local + cheap, no need to parallelize or bound them.
         for (track in changes.toDelete) {
             try {
-                deleteOne(root, track.relativePath)
+                deleteOne(context, root, track.relativePath)
                 api.ack(track.trackId, "removed")
                 deleted.incrementAndGet()
                 changed.add(track.relativePath)
             } catch (e: Exception) {
                 failed.incrementAndGet()
-                firstError.compareAndSet(null, context.getString(R.string.track_error, track.relativePath, e.message))
-                failures.add(SyncFailure(track.relativePath, failureReason(context, e)))
+                firstError.compareAndSet(null, context.getString(R.string.track_error, track.relativePath, syncFailureText(context, "a track", e)))
+                failures.add(SyncFailure(track.relativePath, syncFailureText(context, "a track", e)))
             }
             onProgress(SyncProgress(done.incrementAndGet(), total))
         }
@@ -252,7 +370,8 @@ object SyncEngine {
         try {
             changed.addAll(writePlaylists(context, root, changes.playlists))
         } catch (e: Exception) {
-            firstError.compareAndSet(null, context.getString(R.string.track_error, "playlists", e.message))
+            firstError.compareAndSet(null, context.getString(R.string.track_error, "playlists",
+                syncFailureText(context, "writing the playlists", StorageException(context.getString(R.string.file_write_failed), e))))
         }
 
         // After the write above, so this reads the folder as it now stands.
@@ -274,9 +393,12 @@ object SyncEngine {
             }
         }
 
-        SyncResult(downloaded.get(), deleted.get(), failed.get(), firstError.get(), reportedMissing,
-            measureForeignBytes(context, treeUri, changes),
-            heldTrackIds = heldTrackIds(changes), changedPaths = changed.toList(), failures = failures.take(MAX_REPORTED_FAILURES))
+        val (goneHeld, goneNoCopy) = splitGone(changes.gone, notFound.toList(), root.canRead()) { findLocalFile(root, it) != null }
+        val foreign = measureForeign(context, treeUri, changes)
+        SyncResult(downloaded.get(), deleted.get(), failed.get(), firstError.get(), reportedMissing, stillMissing,
+            foreign?.foreignBytes, foreignFiles = foreign?.foreignFiles,
+            heldTrackIds = heldTrackIds(changes), changedPaths = changed.toList(), failures = failures.take(MAX_REPORTED_FAILURES),
+            goneHeld = goneHeld, goneNoCopy = goneNoCopy, downloadedIds = tally.downloadedIds.toSet())
     }
 
     internal fun heldTrackIds(changes: Changes): Set<Long> =
@@ -297,7 +419,8 @@ object SyncEngine {
             }
             api.postDevicePlaylists(found)
         } catch (e: Exception) {
-            firstError.compareAndSet(null, context.getString(R.string.track_error, "device playlists", e.message))
+            val why = syncFailureText(context, "sending the device's playlists", e)
+            firstError.compareAndSet(null, context.getString(R.string.track_error, "device playlists", why))
         }
     }
 
@@ -314,10 +437,10 @@ object SyncEngine {
      * reported as an empty one, and a throw here would fail a sync that has
      * otherwise already succeeded -- never the right trade for a number
      * that only improves a budget. */
-    private fun measureForeignBytes(context: Context, treeUri: Uri, changes: Changes): Long? = try {
+    private fun measureForeign(context: Context, treeUri: Uri, changes: Changes): FolderScan? = try {
         val managed = (changes.downloaded + changes.toDownload)
             .mapTo(HashSet()) { it.relativePath }
-        scanForeignAudio(context, treeUri, managed)?.foreignBytes
+        scanForeignAudio(context, treeUri, managed)
     } catch (ignored: Exception) {
         null
     }
@@ -332,7 +455,7 @@ object SyncEngine {
      * next sync to pick it up. */
     /** The sync folder: the SAF tree the user picked, or in tests a plain
      * `file:` directory. */
-    private fun rootFor(context: Context, treeUri: Uri): DocumentFile? =
+    internal fun rootFor(context: Context, treeUri: Uri): DocumentFile? =
         if (treeUri.scheme == "file") DocumentFile.fromFile(File(treeUri.path!!))
         else DocumentFile.fromTreeUri(context, treeUri)
 
@@ -354,7 +477,7 @@ object SyncEngine {
         Log.w(TAG, "the server refused this device's token", e)
         null to SyncResult(0, 0, 0, context.getString(R.string.conn_indicator_unauthorized), unauthorized = true)
     } catch (e: IOException) {
-        null to SyncResult(0, 0, 0, context.getString(R.string.cannot_reach_server, e.message))
+        null to SyncResult(0, 0, 0, requestFailure("reading the changes", e, context::getString))
     }
 
     /** #34 recovery: on the first sync after a (re-)enrollment, if the chosen
@@ -380,7 +503,7 @@ object SyncEngine {
             } catch (e: UnauthorizedException) {
                 throw e // the caller words a refused token
             } catch (e: IOException) {
-                return context.getString(R.string.cannot_reach_server, e.message)
+                return requestFailure("reporting the library already on the device", e, context::getString)
             }
         }
         Prefs.setRecoveryPending(context, false)
@@ -506,6 +629,9 @@ object SyncEngine {
                 try {
                     api.downloadFile(track.trackId, resumeFrom).use { resp -> writeBody(context, part, resp, resumeFrom) }
                     return part.length()
+                } catch (e: ServerErrorException) {
+                    if (e.code == HTTP_NOT_FOUND) throw e // no longer on the server: no retry brings it back
+                    lastError = e
                 } catch (e: RangeNotSatisfiableException) {
                     // What's in the part no longer matches the server's file:
                     // the next attempt starts from zero.
@@ -516,11 +642,11 @@ object SyncEngine {
                     lastError = e
                 }
             }
-            throw lastError ?: IOException(context.getString(R.string.download_failed))
+            throw lastError ?: SyncMessageException(context.getString(R.string.download_failed))
         }
 
         val part = dir.createFile(PART_MIME, fileName + PART_SUFFIX)
-            ?: throw IOException(context.getString(R.string.file_creation_failed))
+            ?: throw SyncMessageException(context.getString(R.string.file_creation_failed))
         var aside: DocumentFile? = null
         try {
             val bytes = fetchInto(part)
@@ -529,12 +655,12 @@ object SyncEngine {
             // new one is at the track's exact name.
             if (existing != null) {
                 if (!renameDocument(existing, fileName + ASIDE_SUFFIX)) {
-                    throw IOException(context.getString(R.string.file_rename_failed))
+                    throw SyncMessageException(context.getString(R.string.file_rename_failed))
                 }
                 aside = existing
             }
             if (!renameDocument(part, fileName) || part.name != fileName) {
-                throw IOException(context.getString(R.string.file_rename_failed))
+                throw SyncMessageException(context.getString(R.string.file_rename_failed))
             }
             try { aside?.delete() } catch (ignored: Exception) { /* the next sync deletes it */ }
             return bytes
@@ -548,7 +674,7 @@ object SyncEngine {
     /** Writes one download's body into [file]: appended when the server
      * resumed it (206), from the start otherwise. */
     private fun writeBody(context: Context, file: DocumentFile, resp: okhttp3.Response, resumeFrom: Long) {
-        val input = resp.body?.byteStream() ?: throw IOException(context.getString(R.string.empty_response))
+        val input = resp.body?.byteStream() ?: throw SyncMessageException(context.getString(R.string.empty_response))
         // #29: only append when the server actually returned 206
         // Partial Content. We ask for a range only on a resume
         // (resumeFrom > 0), but if a full 200 comes back anyway — a
@@ -559,12 +685,16 @@ object SyncEngine {
         // transcode-flag gate in downloadOne.
         val append = resumeFrom > 0 && resp.code == HTTP_PARTIAL_CONTENT
         val mode = if (append) "wa" else "w"
-        val copied = openOutput(context, file.uri, mode)?.use { output ->
-            input.copyTo(output)
-        } ?: throw IOException(context.getString(R.string.write_stream_unavailable))
+        val output = try {
+            openOutput(context, file.uri, mode)
+        } catch (e: Exception) {
+            throw StorageException(context.getString(R.string.file_write_failed), e)
+        } ?: throw SyncMessageException(context.getString(R.string.write_stream_unavailable))
+        // Reading is the request, writing is the storage: a failure says which.
+        val copied = output.use { copyToStorage(context, input, it) }
         // A success with nothing in it isn't a file: try again,
         // rather than ack an empty track as downloaded.
-        if (copied == 0L) throw IOException(context.getString(R.string.empty_response))
+        if (copied == 0L) throw SyncMessageException(context.getString(R.string.empty_response))
     }
 
     /** The counters the parallel downloads share. */
@@ -573,7 +703,19 @@ object SyncEngine {
         val firstError: AtomicReference<String?>, val diskFull: java.util.concurrent.atomic.AtomicBoolean,
         val changed: java.util.concurrent.ConcurrentLinkedQueue<String>,
         val failures: java.util.concurrent.ConcurrentLinkedQueue<SyncFailure>,
-    )
+    ) {
+        // Downloads that answered 404: their files left the server.
+        val notFound = java.util.concurrent.ConcurrentLinkedQueue<TrackDeleteRef>()
+        // Downloads that landed and were acked, by track id.
+        val downloadedIds = java.util.concurrent.ConcurrentLinkedQueue<Long>()
+
+        /** [track] failed: counted, the first error kept, and why. */
+        fun fail(context: Context, track: TrackRef, e: Exception) {
+            failed.incrementAndGet()
+            firstError.compareAndSet(null, context.getString(R.string.track_error, track.relativePath, syncFailureText(context, "a track", e)))
+            failures.add(SyncFailure(track.relativePath, syncFailureText(context, "a track", e)))
+        }
+    }
 
     /** One track: downloaded and acked, or counted as failed. Once the
      * folder is full, every later download would fail the same way, so
@@ -586,18 +728,26 @@ object SyncEngine {
         if (tally.diskFull.get()) return
         try {
             val bytesOnDevice = downloadOne(context, api, root, track, dirMutex)
+            // Before the ack: once acked, the server records the new name and
+            // stops naming the old file, so this is the one chance to keep it.
+            // Every download, with or without `replaces`: a file landing at a
+            // listed path is Trobar's again, and must not be offered.
+            recordLanded(context, root, track.relativePath, track.replaces)
             api.ack(track.trackId, "downloaded", bytesOnDevice)
             tally.downloaded.incrementAndGet()
+            tally.downloadedIds.add(track.trackId)
             tally.changed.add(track.relativePath)
+        } catch (e: ServerErrorException) {
+            // A 404: its file left the server, said as such, not as a failure.
+            if (e.code == HTTP_NOT_FOUND) tally.notFound.add(TrackDeleteRef(track.trackId, track.relativePath))
+            else tally.fail(context, track, e)
         } catch (e: Exception) {
             if (isNoSpace(e)) {
                 if (tally.diskFull.compareAndSet(false, true)) {
                     tally.firstError.set(context.getString(R.string.sync_folder_full))
                 }
             } else {
-                tally.failed.incrementAndGet()
-                tally.firstError.compareAndSet(null, context.getString(R.string.track_error, track.relativePath, e.message))
-                tally.failures.add(SyncFailure(track.relativePath, failureReason(context, e)))
+                tally.fail(context, track, e)
             }
         }
     }
@@ -663,8 +813,12 @@ object SyncEngine {
         context.contentResolver.openOutputStream(file.uri, "wt")?.close()
     }
 
-    private fun deleteOne(root: DocumentFile, relativePath: String) {
-        findLocalFile(root, relativePath)?.delete()
+    private fun deleteOne(context: Context, root: DocumentFile, relativePath: String) {
+        try {
+            findLocalFile(root, relativePath)?.delete()
+        } catch (e: Exception) {
+            throw StorageException(context.getString(R.string.file_delete_failed), e)
+        }
     }
 
     /** Walks the SAF tree for one relative path, or null if any segment
@@ -686,7 +840,8 @@ object SyncEngine {
         var dir = root
         for (segment in segments) {
             val existing = dir.findFile(segment)?.takeIf { it.isDirectory }
-            dir = existing ?: (dir.createDirectory(segment) ?: throw IOException(context.getString(R.string.folder_creation_failed, segment)))
+            dir = existing ?: dir.createDirectory(segment)
+                ?: throw SyncMessageException(context.getString(R.string.folder_creation_failed, segment))
         }
         return dir
     }
@@ -724,7 +879,7 @@ object SyncEngine {
             // display name untouched for it — an audio/x-mpegurl mime would
             // make SAF append a second ".m3u" extension.
             val f = root.createFile("application/octet-stream", pl.filename)
-                ?: throw IOException(context.getString(R.string.file_creation_failed))
+                ?: throw SyncMessageException(context.getString(R.string.file_creation_failed))
             context.contentResolver.openOutputStream(f.uri)?.use { it.write(pl.content.toByteArray(Charsets.UTF_8)) }
             changed.add(pl.filename)
         }

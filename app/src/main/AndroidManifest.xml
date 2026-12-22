@@ -8,11 +8,36 @@ SPDX-License-Identifier: GPL-3.0-or-later
     xmlns:tools="http://schemas.android.com/tools">
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Android 17: reaching a server on the local network needs this,
+         asked only when the server is on it (LocalNetwork.kt). -->
+    <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+
+    <!-- Media players, so the scrobbling screen can show an app's name
+         rather than its package name. -->
+    <queries>
+        <intent>
+            <action android:name="android.media.browse.MediaBrowserService" />
+        </intent>
+        <!-- Known scrobbler apps: one of these installed would send the
+             same plays a second time, so the scrobbling screen warns. -->
+        <package android:name="com.arn.scrobble" />
+        <package android:name="com.adam.aslfms" />
+        <package android:name="org.listenbrainz.android" />
+        <!-- Apps with a home-screen icon, so an app seen playing that is
+             not a media browser (a web browser, say) shows its own name and
+             icon. Trobar looks up only an app it has seen playing, by its
+             package name. It never lists these apps, and never sends them
+             anywhere. -->
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+    </queries>
 
     <application
         android:supportsRtl="true"
@@ -34,7 +59,14 @@ SPDX-License-Identifier: GPL-3.0-or-later
         <activity
             android:name=".MainActivity"
             android:exported="true"
+            android:launchMode="singleTask"
             android:label="@string/app_name" />
+
+        <!-- The buttons of the notification about tracks deleted from the
+             phone: only this app's own PendingIntents reach it. -->
+        <receiver
+            android:name=".MissingAnswerReceiver"
+            android:exported="false" />
 
         <activity-alias
             android:name=".LauncherTroubadour"
@@ -119,6 +151,16 @@ SPDX-License-Identifier: GPL-3.0-or-later
             android:name="com.journeyapps.barcodescanner.CaptureActivity"
             android:screenOrientation="fullSensor"
             tools:replace="screenOrientation" />
+        <!-- The scanner the app starts: zxing's, padded for the system bars
+             (TrobarCaptureActivity). Same attributes as zxing's own entry. -->
+        <activity
+            android:name=".TrobarCaptureActivity"
+            android:clearTaskOnLaunch="true"
+            android:exported="false"
+            android:screenOrientation="fullSensor"
+            android:stateNotNeeded="true"
+            android:theme="@style/zxing_CaptureTheme"
+            android:windowSoftInputMode="stateAlwaysHidden" />
 
         <!-- WorkManager's own service used by setForeground() — must declare
              the foreground service type here, passing it to ForegroundInfo
@@ -128,5 +170,24 @@ SPDX-License-Identifier: GPL-3.0-or-later
             android:foregroundServiceType="dataSync"
             tools:node="merge" />
 
+
+        <!-- Scrobbling other apps: "notification access" is how Android
+             lets an app see other apps' media sessions. No notification is
+             read. Off until the person allows it in Android's settings.
+             disabled_filter_types turns off every kind of notification, so
+             Android's access page shows its four categories unticked and
+             locked once access is on. Its grant dialog is not changed. -->
+        <service
+            android:name=".ScrobbleListenerService"
+            android:exported="true"
+            android:label="@string/scrobble_title"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.service.notification.disabled_filter_types"
+                android:value="conversations|alerting|ongoing|silent" />
+        </service>
     </application>
 </manifest>

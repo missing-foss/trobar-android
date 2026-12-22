@@ -47,7 +47,6 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isHeading
-import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -65,6 +64,7 @@ import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -74,7 +74,7 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class PlaylistsScreenTest {
     @get:Rule
-    val compose = createComposeRule()
+    val compose = composeRule()
 
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
     private lateinit var server: MockWebServer
@@ -84,6 +84,7 @@ class PlaylistsScreenTest {
     @Before
     fun startServer() {
         runBlocking { Prefs.clearHeaderDevice(context) }
+        OfflineAnswers.clear(context)
         api = FakePlaylistApi()
         server = MockWebServer()
         server.dispatcher = api
@@ -141,7 +142,7 @@ class PlaylistsScreenTest {
         compose.waitUntil(timeoutMillis = UI_WAIT_MS) {
             compose.onAllNodes(hasText("non associé(s) localement", substring = true), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
         }
-        val availability = compose.onAllNodes(hasText("pistes disponibles localement", substring = true), useUnmergedTree = true)
+        val availability = compose.onAllNodes(hasText("titres disponibles localement", substring = true), useUnmergedTree = true)
             .fetchSemanticsNodes().maxBy { it.boundsInRoot.top }.boundsInRoot
         val count = compose.onAllNodes(hasText("non associé(s) localement", substring = true), useUnmergedTree = true)
             .fetchSemanticsNodes().maxBy { it.boundsInRoot.top }.boundsInRoot
@@ -352,6 +353,23 @@ class PlaylistsScreenTest {
     fun onlyAPlaylistMadeInTrobarAndYoursCanBeEdited() {
         openEditable(provider = "roon")
         compose.onAllNodes(hasTestTag("playlist_edit_actions")).assertCountEquals(0)
+    }
+
+    @Test
+    fun trackNumbersStartAtOneThoughTheServerCountsFromZero() {
+        api.playlists += FakePlaylistApi.Playlist(1, "Road Trip", trackCount = 3, matchedCount = 3, provider = "roon")
+        // Positions as the server sends them: from 0.
+        api.entries[1] = listOf(entry(11, "One", 0), entry(12, "Two", 1), entry(13, "Three", 2))
+        setScreen()
+        compose.waitForText("Road Trip")
+        compose.onNodeWithText("Road Trip").performClick()
+        compose.waitForText("Three")
+        listOf(0 to "1", 1 to "2", 2 to "3").forEach { (position, shown) ->
+            compose.onAllNodes(hasText(shown) and hasAnyAncestor(hasTestTag("playlist_entry_$position")), useUnmergedTree = true)
+                .assertCountEquals(1)
+        }
+        compose.onAllNodes(hasText("0") and hasAnyAncestor(hasTestTag("playlist_entry_0")), useUnmergedTree = true)
+            .assertCountEquals(0)
     }
 
     @Test
@@ -1037,7 +1055,7 @@ class PlaylistsScreenTest {
         stageSortPlaylists()
         setScreen()
         waitForList()
-        compose.onNodeWithContentDescription("Sort").performClick()
+        compose.onNodeWithContentDescription("Sort", substring = true).performClick()
         compose.onNodeWithText("Most tracks").performClick()
         compose.waitForIdle()
         val tops = listOf("Night drive", "Sunday morning", "Workout").map {
@@ -1053,7 +1071,7 @@ class PlaylistsScreenTest {
         setScreen(sortStore = SortStore.prefs(context))
         waitForList()
         compose.runOnIdle { vm.sorting.by(PlaylistSort.NAME) }
-        compose.waitUntil(timeoutMillis = UI_WAIT_MS) { runBlocking { Prefs.playlistSort(context).first() } == "NAME" }
+        compose.waitUntil(timeoutMillis = UI_WAIT_MS) { runBlocking { Prefs.playlistSort(context).first() } == "NAME:asc" }
         // A refresh with a new playlist keeps the order rather than jumping back.
         api.playlists += FakePlaylistApi.Playlist(60, "Alpha", trackCount = 5, matchedCount = 5)
         compose.runOnIdle { vm.reenter() }
@@ -1068,6 +1086,101 @@ class PlaylistsScreenTest {
         compose.waitUntil(timeoutMillis = UI_WAIT_MS) { next.state.value.playlists.size == 8 && next.state.value.sort == PlaylistSort.NAME }
         assertEquals(listOf("Alpha") + sortOrders.getValue(PlaylistSort.NAME), next.state.value.playlists.map { it.title })
         runBlocking { Prefs.setPlaylistSort(context, "") }
+    }
+
+    /** Each sort the other way round: the key turns, ties stay A to Z. */
+    private val reversedOrders = mapOf(
+        // 0, 17, 33, 50, 93, then 100 and 100 by name.
+        PlaylistSort.AVAILABILITY to listOf("Empty", "kids' songs", "Night drive", "Sunday morning", "Road trip mix", "Focus", "Workout"),
+        // 0, 18 and 18 by name, 41, 75, then 120 and 120 by name.
+        PlaylistSort.MOST_TRACKS to listOf("Empty", "Focus", "kids' songs", "Road trip mix", "Workout", "Night drive", "Sunday morning"),
+        // Oldest in Trobar first.
+        PlaylistSort.NEWEST to listOf("Workout", "Focus", "Road trip mix", "Night drive", "Sunday morning", "kids' songs", "Empty"),
+        PlaylistSort.NAME to listOf("Workout", "Sunday morning", "Road trip mix", "Night drive", "kids' songs", "Focus", "Empty"),
+    )
+
+    @Test
+    fun theOtherWayRoundTurnsTheKeyAndKeepsTiesAToZ() {
+        stageSortPlaylists()
+        val playlists = runBlocking {
+            AppApiPlaylistClient(context, server.url("/").toString(), "test-token").playlists()
+        }.reversed()
+        for ((sort, titles) in reversedOrders) {
+            assertEquals(sort.name, titles, sorted(playlists, sort, descending = !sort.naturalDescending).map { it.title })
+        }
+    }
+
+    @Test
+    fun theChosenSortAgainTurnsItRoundAndTheBarSaysWhichWay() {
+        stageSortPlaylists()
+        setScreen()
+        waitForList()
+        compose.onNodeWithContentDescription("Sort: Availability, descending").assertExists()
+        // The chosen row shows its direction; choosing it again turns it round.
+        compose.onNodeWithContentDescription("Sort: Availability, descending").performClick()
+        compose.onNodeWithContentDescription("Descending").assertExists()
+        compose.onNodeWithText("Availability").performClick()
+        compose.waitUntil(timeoutMillis = UI_WAIT_MS) { shownTitles() == reversedOrders.getValue(PlaylistSort.AVAILABILITY) }
+        compose.onNodeWithContentDescription("Sort: Availability, ascending").assertExists()
+        // Another sort starts in its own natural direction: names A to Z, the biggest first.
+        compose.onNodeWithContentDescription("Sort: Availability, ascending").performClick()
+        compose.onNodeWithText("Name").performClick()
+        compose.waitUntil(timeoutMillis = UI_WAIT_MS) { shownTitles() == sortOrders.getValue(PlaylistSort.NAME) }
+        compose.onNodeWithContentDescription("Sort: Name, ascending").performClick()
+        compose.onNodeWithText("Most tracks").performClick()
+        compose.waitUntil(timeoutMillis = UI_WAIT_MS) { shownTitles() == sortOrders.getValue(PlaylistSort.MOST_TRACKS) }
+        compose.onNodeWithContentDescription("Sort: Most tracks, descending").assertExists()
+    }
+
+    @Test
+    fun theDirectionIsStoredWithTheSort() {
+        runBlocking { Prefs.setPlaylistSort(context, "") }
+        stageSortPlaylists()
+        setScreen(sortStore = SortStore.prefs(context))
+        waitForList()
+        compose.runOnIdle { vm.sorting.by(PlaylistSort.NAME); vm.sorting.flip() }
+        compose.waitUntil(timeoutMillis = UI_WAIT_MS) { runBlocking { Prefs.playlistSort(context).first() } == "NAME:desc" }
+        val next = PlaylistsViewModel(
+            AppApiPlaylistClient(context, server.url("/").toString(), "test-token"),
+            AppApiClient(context, server.url("/").toString(), "test-token"),
+            shared, sortStore = SortStore.prefs(context),
+        )
+        compose.waitUntil(timeoutMillis = UI_WAIT_MS) {
+            next.state.value.playlists.size == 7 && next.state.value.sort == PlaylistSort.NAME && next.state.value.descending
+        }
+        assertEquals(reversedOrders.getValue(PlaylistSort.NAME), next.state.value.playlists.map { it.title })
+        runBlocking { Prefs.setPlaylistSort(context, "") }
+    }
+
+    @Test
+    fun twoChoicesInQuickSuccessionStoreTheLatest() {
+        // The first save is slow: before saves took turns, the second (newer)
+        // one landed first and the first overwrote it.
+        val slowSaveMs = 500L
+        val saved = java.util.concurrent.CopyOnWriteArrayList<PlaylistOrder>()
+        val slowFirst = java.util.concurrent.atomic.AtomicBoolean(true)
+        val store = SortStore(save = { order ->
+            if (slowFirst.getAndSet(false)) kotlinx.coroutines.delay(slowSaveMs)
+            saved.add(order)
+        })
+        stageSortPlaylists()
+        setScreen(sortStore = store)
+        waitForList()
+        compose.runOnIdle { vm.sorting.by(PlaylistSort.NAME); vm.sorting.flip() }
+        compose.waitUntil(timeoutMillis = UI_WAIT_MS) { saved.size == 2 }
+        assertEquals(PlaylistOrder(PlaylistSort.NAME, descending = true), saved.last())
+    }
+
+    @Test
+    fun aStoredOrderReadsBackAndOneFromBeforeDirectionsTakesTheNaturalOne() {
+        assertEquals(PlaylistOrder(PlaylistSort.MOST_TRACKS, descending = true), PlaylistOrder.parse("MOST_TRACKS"))
+        assertEquals(PlaylistOrder(PlaylistSort.NAME, descending = false), PlaylistOrder.parse("NAME"))
+        assertEquals(PlaylistOrder(PlaylistSort.NAME, descending = true), PlaylistOrder.parse("NAME:desc"))
+        assertEquals(PlaylistOrder(PlaylistSort.AVAILABILITY, descending = false), PlaylistOrder.parse("AVAILABILITY:asc"))
+        assertEquals(null, PlaylistOrder.parse("LOUDEST:asc"))
+        for (order in listOf(PlaylistOrder(PlaylistSort.NEWEST), PlaylistOrder(PlaylistSort.NEWEST, descending = false))) {
+            assertEquals(order, PlaylistOrder.parse(order.stored()))
+        }
     }
 
     @Test
@@ -1100,7 +1213,7 @@ class PlaylistsScreenTest {
         api.playlists += FakePlaylistApi.Playlist(1, "Road Trip", trackCount = 2, matchedCount = 1)
         setScreen(target = 1)
         compose.waitForText("Road Trip")
-        compose.onAllNodesWithContentDescription("Sort").assertCountEquals(0)
+        compose.onAllNodesWithContentDescription("Sort", substring = true).assertCountEquals(0)
     }
 
     @Test
@@ -1109,9 +1222,9 @@ class PlaylistsScreenTest {
         compose.waitForText("0 playlists")
         val bar = compose.onNodeWithTag("playlists_top_bar").getUnclippedBoundsInRoot()
         for (icon in listOf("Sort", "Basket")) {
-            val b = compose.onNodeWithContentDescription(icon).getUnclippedBoundsInRoot()
+            val b = compose.onNodeWithContentDescription(icon, substring = true).getUnclippedBoundsInRoot()
             assertTrue("$icon ends inside the bar", b.right <= bar.right)
-            compose.onNodeWithContentDescription(icon).assertIsDisplayed()
+            compose.onNodeWithContentDescription(icon, substring = true).assertIsDisplayed()
         }
         compose.onNode(hasText("Trobar") and hasAnyAncestor(hasTestTag("playlists_top_bar"))).assertIsDisplayed()
     }
@@ -1182,6 +1295,82 @@ class PlaylistsScreenTest {
         compose.waitForText("Refresh playlists")
         compose.onNodeWithText("Refresh playlists").performClick()
         compose.waitForText("No playlist provider is configured.", substring = true)
+    }
+
+    @Test
+    fun aListThatCouldNotBeReadSaysSoWithNoCount() {
+        api.dropEverything = true
+        setScreen()
+        compose.waitForText("couldn't be read from the server", substring = true)
+        compose.onAllNodesWithText("No playlists yet", substring = true).assertCountEquals(0)
+        compose.onAllNodesWithText("0 playlists", substring = true).assertCountEquals(0)
+    }
+
+    @Test
+    fun offlineTheListShowsWhatItLastReadAndSaysHowOld() {
+        api.playlists += FakePlaylistApi.Playlist(1, "Road Trip", trackCount = 3, matchedCount = 3)
+        setScreen()
+        compose.waitForText("Road Trip")
+        compose.onAllNodes(hasTestTag("playlists_offline")).assertCountEquals(0)
+        api.dropEverything = true
+        vm.load()
+        compose.waitUntil(timeoutMillis = UI_WAIT_MS) {
+            compose.onAllNodes(hasTestTag("playlists_offline")).fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithText("Road Trip").assertExists()
+        compose.onNodeWithText("1 playlist", substring = true).assertExists()
+        api.dropEverything = false
+        compose.onNodeWithText("Retry").performClick()
+        compose.waitUntil(timeoutMillis = UI_WAIT_MS) {
+            compose.onAllNodes(hasTestTag("playlists_offline")).fetchSemanticsNodes().isEmpty()
+        }
+    }
+
+    @Test
+    fun offlineAPlaylistOpenedBeforeShowsItsTracksButIsNotEdited() {
+        openEditable()
+        compose.onNodeWithTag("playlist_edit_actions").assertExists()
+        vm.open(null)
+        compose.waitForText("Road Trip")
+        api.dropEverything = true
+        compose.onNodeWithText("Road Trip").performClick()
+        compose.waitForText("Three")
+        compose.onNodeWithTag("playlist_entries_offline").assertExists()
+        compose.onAllNodes(hasTestTag("playlist_edit_actions")).assertCountEquals(0)
+        // Back online, its Retry reads it again, and it can be edited again.
+        api.dropEverything = false
+        compose.onNodeWithText("Retry").performClick()
+        compose.waitUntil(timeoutMillis = UI_WAIT_MS) {
+            compose.onAllNodes(hasTestTag("playlist_edit_actions")).fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onAllNodes(hasTestTag("playlist_entries_offline")).assertCountEquals(0)
+    }
+
+    @Test
+    fun aPlaylistFromTheCopyGetsNoEditorEvenOnceTheServerIsBack() {
+        // The screen hides editing too. This is the other guard: no editor is
+        // ever built over entries read from the copy, so no whole-list write of them.
+        openEditable()
+        vm.open(null)
+        compose.waitForText("Road Trip")
+        api.dropEverything = true
+        compose.onNodeWithText("Road Trip").performClick()
+        compose.waitUntil(timeoutMillis = UI_WAIT_MS) { vm.state.value.entriesCopyAt != null }
+        api.dropEverything = false
+        val held = compose.runOnIdle { vm.removeEntry(vm.state.value.entries.first()) }
+        assertEquals(null, held)
+        assertEquals(emptyList<Pair<Long, List<Long>>>(), api.puts.toList())
+    }
+
+    @Test
+    fun aSyncStatusThatCannotBeReadFailsTheLoadWhenTheListIsTheServers() {
+        // Only a list from the copy excuses a sync status that can't be read.
+        api.playlists += FakePlaylistApi.Playlist(1, "Road Trip", trackCount = 3, matchedCount = 3)
+        api.dropSyncStatus = true
+        setScreen()
+        compose.waitUntil(timeoutMillis = UI_WAIT_MS) { !vm.state.value.loading }
+        assertFalse("a live list read as if the sync status were fine", vm.state.value.listRead)
+        compose.onAllNodesWithText("Road Trip").assertCountEquals(0)
     }
 
     @Test
